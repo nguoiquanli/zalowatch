@@ -4,7 +4,7 @@ LSPosed module for Zalo calls through Android Telecom. Package `cv.nguoiquanli.z
 
 ## Setup
 
-1. Download the **ZaloWatch** artifact from a successful [build](https://github.com/nguoiquanli/zalowatch/actions/workflows/build.yml). Extract and install the debug APK. CI signing keys can change between runs.
+1. Download **ZaloWatch.apk** from [Releases](https://github.com/nguoiquanli/zalowatch/releases). Uninstall the old CI debug module before installing the first signed build. Leave Zalo installed.
 2. Enable the module for **Zalo** (`com.zing.zalo`) only. Force-stop and reopen Zalo.
 3. Open **Cá nhân → Zalo Watch**. When detected, the full remote profile layout is switched to Zalo's native list.
 4. Enable debug if needed. Text logs in `Download/ZaloWatch` include versions, hook targets, connection events and audio route types. The simulator reads the switch at launch. Existing files remain after logging is disabled.
@@ -23,3 +23,11 @@ The resolver scans base.apk after updates and caches unique matches. Checked sta
 Build with JDK 17, Android SDK 36 and Gradle 8.11.1 using `gradle assembleDebug`. Test discovery with `java src/main/java/cv/nguoiquanli/zalowatch/Discovery.java /path/to/base.apk`.
 
 Profile integration inspired by [ZaloXposed](https://github.com/ElectroHeavenVN/ZaloXposed). This module uses an independent Java DEX scanner.
+
+## Releases
+
+Source changes on main publish signed prereleases. The first version is 1.0.0. Automatic builds increment the highest numeric patch version, including prereleases. Commit subjects since the previous release become the release notes.
+
+Use [Run workflow](https://github.com/nguoiquanli/zalowatch/actions/workflows/build.yml) on main to specify an unused version, choose prerelease or stable, and optionally supply custom notes. A blank version uses automatic numbering. For a stable release after a preview, use a higher version or use a suffixed preview version such as 1.1.0-rc.1 first.
+
+Set repository secrets KEYSTORE_B64 (base64 of the signing keystore), KEYSTORE_ALIAS and KEYSTORE_PASSWORD (same password for store and key). The workflow verifies the signature before uploading the APK directly to Releases.

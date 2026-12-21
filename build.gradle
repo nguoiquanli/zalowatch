@@ -6,8 +6,8 @@ android {
         applicationId 'cv.nguoiquanli.zalowatch'
         minSdk 34
         targetSdk 36
-        versionCode 1
-        versionName '1.0.0'
+        versionCode = (project.findProperty('zwCode') ?: '1').toString().toInteger()
+        versionName = (project.findProperty('zwVersion') ?: '1.0.0').toString()
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -15,3 +15,4 @@ android {
     }
 }
 dependencies { compileOnly 'de.robv.android.xposed:api:82' }
+
