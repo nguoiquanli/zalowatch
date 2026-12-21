@@ -83,10 +83,30 @@ final class Profile {
             Trace.set(on);
             if(on) Trace.log(Entry.session);
         });
+        LinearLayout panel=new LinearLayout(a);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(debug);
+        Switch card=new Switch(a);
+        card.setPadding(pad,0,pad,pad/2);
+        card.setText("Báo riêng tên người gọi Zalo");
+        card.setChecked(Entry.prefs.getBoolean("callerCard",false));
+        card.setOnCheckedChangeListener((v,on)->{
+            Entry.prefs.edit().putBoolean("callerCard",on).apply();
+            if(!on) CallerCard.clear();
+        });
+        panel.addView(card);
+        Button preview=new Button(a);
+        preview.setText("Thử thẻ tên từ Zalo");
+        preview.setOnClickListener(v->{
+            CallerCard.cancel(a,1);
+            boolean ok=CallerCard.post(a,1,"Minh Anh · Thử ZW",true);
+            Toast.makeText(a,ok?"Đã gửi thông báo thử trên điện thoại":"Kiểm tra quyền thông báo Zalo",Toast.LENGTH_SHORT).show();
+        });
+        panel.addView(preview);
         new AlertDialog.Builder(a).setTitle(LABEL)
             .setMessage(Entry.status+"\n"+(Trace.failed?"Lỗi ghi log":"Download/ZaloWatch")
                 +"\n\nCuộc gọi thử dùng Telecom riêng, không liên lạc với người khác.")
-            .setView(debug).setNegativeButton("Đóng",null)
+            .setView(panel).setNegativeButton("Đóng",null)
             .setPositiveButton("Giả lập cuộc gọi",(d,i)->{
                 Context app=a.getApplicationContext();
                 Trace.log("Simulator user="+android.os.Process.myUserHandle()+" host="+a.getClass().getName());

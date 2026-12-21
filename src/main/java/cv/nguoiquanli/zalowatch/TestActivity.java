@@ -8,10 +8,10 @@ import android.widget.Toast;
 
 public class TestActivity extends Activity {
     private boolean debug, audio;
-    private int mode=3;
+    private int mode=5;
     private android.widget.EditText number;
     private String digits;
-    private static final String[] OPTIONS={"Kiểu Zalo (Zalo:Call)","Chỉ tên, bỏ địa chỉ","Tên và số +1 202-555-0147","Đối chiếu nguồn tên","Số đã lưu trong danh bạ"};
+    private static final String[] OPTIONS={"Kiểu Zalo (Zalo:Call)","Chỉ tên, bỏ địa chỉ","Tên và số +1 202-555-0147","Đối chiếu nguồn tên","Số đã lưu trong danh bạ","Thẻ tên trước cuộc gọi 4 giây"};
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         debug=getIntent().getBooleanExtra("debug",true);
@@ -99,7 +99,7 @@ public class TestActivity extends Activity {
             TelecomManager tm=getSystemService(TelecomManager.class);
             PhoneAccountHandle h=new PhoneAccountHandle(new ComponentName(this,TestService.class),"WatchTest");
             if(TestService.current!=null || TrialUi.pending()) { fail("Đang có cuộc gọi thử."); return; }
-            boolean probe=mode>=3;
+            boolean probe=mode==3 || mode==4;
             int caps=PhoneAccount.CAPABILITY_SELF_MANAGED;
             if(probe) caps|=PhoneAccount.CAPABILITY_CALL_SUBJECT;
             tm.registerPhoneAccount(PhoneAccount.builder(h,probe?"ZW Account":"Zalo Watch")

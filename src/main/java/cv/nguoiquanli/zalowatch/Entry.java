@@ -89,6 +89,10 @@ public final class Entry implements IXposedHookLoadPackage {
             if(Modifier.isAbstract(method.getModifiers()) || type!=repo&&!name.startsWith("on")) continue;
             XposedBridge.hookMethod(method,new XC_MethodHook(){
                 protected void afterHookedMethod(MethodHookParam p) {
+                    if(name.equals("onCreateIncomingConnection") && p.getResult() instanceof Connection incoming
+                            && p.thisObject instanceof Context context && prefs.getBoolean("callerCard",false)) {
+                        CallerCard.observe(context,incoming);
+                    }
                     if(!Trace.active()) return;
                     String msg=type.getSimpleName()+"."+name;
                     if(p.hasThrowable()) msg+=" failed="+p.getThrowable().getClass().getSimpleName();

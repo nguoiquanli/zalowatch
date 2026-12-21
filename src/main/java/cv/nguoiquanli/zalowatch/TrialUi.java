@@ -12,7 +12,7 @@ public final class TrialUi extends Service {
     static boolean expecting;
     private int mode;
     private android.net.Uri localNumber;
-    static boolean probe() { return instance.mode>=3; }
+    static boolean probe() { return instance.mode==3 || instance.mode==4; }
     private boolean audio;
     static boolean withAudio() { return instance!=null && instance.audio; }
     static android.net.Uri address() {
@@ -53,6 +53,20 @@ public final class TrialUi extends Service {
             if(call==null) {
                 publish(builder(this).setContentTitle("Zalo Watch")
                     .setContentText("Đang kết nối Telecom…").setOnlyAlertOnce(true).build());
+                if(mode==5) {
+                    CallerCard.post(this,2,TestService.NAME,true);
+                    timer.postDelayed(this::requestCall,4000);
+                } else requestCall();
+            } else show(this,call);
+        } catch(RuntimeException e) {
+            report("foreground setup",e);
+            close(this);
+        }
+        return START_NOT_STICKY;
+    }
+    private void requestCall() {
+        if(instance!=this) return;
+        try {
                 android.telecom.PhoneAccountHandle h=new android.telecom.PhoneAccountHandle(
                     new ComponentName(this,TestService.class),"WatchTest");
                 Bundle extras=new Bundle();
@@ -62,13 +76,11 @@ public final class TrialUi extends Service {
                 timer.postDelayed(()->{
                     if(TestService.current==null) close(this);
                 },10000);
-            } else show(this,call);
         } catch(RuntimeException e) {
-            report("foreground setup",e);
+            report("incoming call",e);
             android.widget.Toast.makeText(this,"Không tạo được cuộc gọi thử. Hãy kiểm tra log.",1).show();
             close(this);
         }
-        return START_NOT_STICKY;
     }
     private static void channel(Context c) {
         NotificationManager nm=c.getSystemService(NotificationManager.class);
@@ -88,6 +100,7 @@ public final class TrialUi extends Service {
     }
     static void show(Context c,TestService.Trial call) {
         boolean active=call.getState()==android.telecom.Connection.STATE_ACTIVE;
+        if(active) CallerCard.cancel(c,2);
         String caption=active?(call.record?"Đang thử micro · Tối đa 30 giây":"Thử tên · Không ghi âm")
             :(TestService.ADDRESS.equals(call.identity)?TestService.NUMBER:"Cuộc gọi thử");
         String title=call.probe?"ZW Notice":TestService.NAME;
@@ -120,6 +133,7 @@ public final class TrialUi extends Service {
     }
     static void close(Context c) {
         expecting=false;
+        CallerCard.cancel(c,2);
         if(instance!=null) {
             instance.stopForeground(STOP_FOREGROUND_REMOVE);
             instance.stopSelf();

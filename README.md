@@ -15,6 +15,12 @@ LSPosed module for Zalo calls through Android Telecom. Package `cv.nguoiquanli.z
 - For audio testing, select **Ghi âm** and allow microphone access. The phone rings for up to 45 seconds. After answering, the simulator plays Blued five times and records microphone input until hangup or 30 seconds. Speak after the fifth tone. Check Download/ZaloWatch/Reply-*.m4a locally. Recording is independent of debug logging. No network calls or recording of real Zalo calls. Debug logs include device names and route types.
 - Verify real Zalo calls separately with the phone locked and unlocked. Check the watch controls, two-way audio, remote hangup and Bluetooth routing. A mirrored notification alone does not prove native call integration.
 
+### Separate caller notification
+
+In Zalo Watch settings inside Zalo, **Thử thẻ tên từ Zalo** posts a sample directly from Zalo without opening another app. Enable notifications for Zalo in Galaxy Wearable. The optional **Báo riêng tên người gọi Zalo** switch is off by default. It sends a private notification with the allowed display name while an incoming Telecom connection rings. This can expose the caller name to connected notification readers. It does not delay real calls or replace Samsung’s call screen. Delivery and visibility depend on wearable settings.
+
+The standalone simulator defaults to a separate notification four seconds before ringing. Enable Zalo Watch notifications for this test. Its notification is independent of Zalo's.
+
 ### Caller identification
 
 Choose **Đối chiếu nguồn tên** and **Thử tên**. The test sends separate labels for the Telecom caller (Minh Anh · Thử ZW), requested phone account (ZW Account), status (ZW Status), subject (ZW Subject) and notification (ZW Notice). Android may replace a self-managed account label with the app name. Only the watch screen can confirm what it renders.
