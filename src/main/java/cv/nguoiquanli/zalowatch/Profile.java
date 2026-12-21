@@ -89,12 +89,21 @@ final class Profile {
             .setView(debug).setNegativeButton("Đóng",null)
             .setPositiveButton("Giả lập cuộc gọi",(d,i)->{
                 try {
-                    Trace.log("Opening local simulator");
-                    a.startActivity(new Intent().setClassName(Entry.MODULE,Entry.MODULE+".TestActivity")
-                        .putExtra("debug",Trace.active()));
-                } catch(Exception e) {
-                    Entry.error("simulator",e);
-                    Toast.makeText(a,"Không mở được Zalo Watch",Toast.LENGTH_LONG).show();
+                    Trace.log("Simulator launch MAIN user="+android.os.Process.myUserHandle());
+                    ComponentName target=new ComponentName(Entry.MODULE,Entry.MODULE+".TestActivity");
+                    a.startActivity(Intent.makeMainActivity(target).putExtra("debug",Trace.active()));
+                } catch(RuntimeException e) {
+                    Entry.error("Simulator MAIN",e);
+                    try {
+                        IntentSender sender=a.getPackageManager().getLaunchIntentSenderForPackage(Entry.MODULE);
+                        a.startIntentSender(sender,new Intent().putExtra("debug",Trace.active()),0,0,0);
+                        Trace.log("Simulator requested via package launch sender");
+                    } catch(Exception fallback) {
+                        Entry.error("Simulator launch sender",fallback);
+                        new AlertDialog.Builder(a).setTitle(LABEL)
+                            .setMessage("Hãy mở biểu tượng Zalo Watch trên điện thoại để thử cuộc gọi. Kiểm tra Zalo và module có cùng hồ sơ người dùng.")
+                            .setPositiveButton("Đóng",null).show();
+                    }
                 }
             }).show();
     }

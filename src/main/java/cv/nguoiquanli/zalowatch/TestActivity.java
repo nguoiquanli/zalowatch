@@ -11,9 +11,13 @@ public class TestActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         debug=getIntent().getBooleanExtra("debug",false);
-        new AlertDialog.Builder(this).setTitle("Zalo Watch")
+        android.widget.CheckBox logging=new android.widget.CheckBox(this);
+        logging.setText("Ghi log cuộc gọi thử vào Download/ZaloWatch");
+        logging.setChecked(debug);
+        logging.setOnCheckedChangeListener((button,on)->debug=on);
+        new AlertDialog.Builder(this).setTitle("Zalo Watch").setView(logging)
             .setMessage("Tạo cuộc gọi Telecom thử trong 45 giây? Không có âm thanh thoại. "
-                    +"Hãy thử nghe hoặc từ chối trên đồng hồ."+(debug?" Ghi log thử nghiệm đang bật.":""))
+                    +"Hãy thử nghe hoặc từ chối trên đồng hồ.")
             .setNegativeButton("Hủy",(d,i)->finish())
             .setOnCancelListener(d->finish())
             .setPositiveButton("Bắt đầu",(d,i)->{
@@ -28,6 +32,7 @@ public class TestActivity extends Activity {
     }
     private void launch() {
         Trace.init(this,debug);
+        Trace.log("Simulator started user="+android.os.Process.myUserHandle());
         try {
             TelecomManager tm=getSystemService(TelecomManager.class);
             PhoneAccountHandle h=new PhoneAccountHandle(new ComponentName(this,TestService.class),"WatchTest");

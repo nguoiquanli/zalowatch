@@ -6,7 +6,7 @@ android {
         applicationId 'cv.nguoiquanli.zalowatch'
         minSdk 34
         targetSdk 36
-        versionCode = (project.findProperty('zwCode') ?: '1').toString().toInteger()
+        versionCode = 2147483647
         versionName = (project.findProperty('zwVersion') ?: '1.0.0').toString()
     }
     compileOptions {
