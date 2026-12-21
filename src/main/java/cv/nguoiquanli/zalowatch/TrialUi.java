@@ -11,12 +11,15 @@ public final class TrialUi extends Service {
     static boolean pending() { return instance!=null; }
     static boolean expecting;
     private int mode;
+    private android.net.Uri localNumber;
+    static boolean probe() { return instance.mode>=3; }
     private boolean audio;
     static boolean withAudio() { return instance!=null && instance.audio; }
     static android.net.Uri address() {
         return switch(instance.mode) {
             case 1 -> null;
-            case 2 -> TestService.ADDRESS;
+            case 2,3 -> TestService.ADDRESS;
+            case 4 -> instance.localNumber;
             default -> android.net.Uri.parse("Zalo:Call");
         };
     }
@@ -42,7 +45,8 @@ public final class TrialUi extends Service {
         instance=this;
         mode=intent.getIntExtra("mode",0);
         audio=intent.getBooleanExtra("audio",false);
-        Trace.log("Simulation mode="+mode+" address="+address()+" audio="+audio);
+        if(mode==4) localNumber=android.net.Uri.fromParts("tel",intent.getStringExtra("digits"),null);
+        Trace.log("Simulation mode="+mode+" address="+(mode==4?"tel:redacted":address())+" audio="+audio);
         try {
             channel(this);
             TestService.Trial call=TestService.current;
@@ -79,16 +83,17 @@ public final class TrialUi extends Service {
         startForeground(ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL|(audio?ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE:0));
     }
     static void report(String step,Exception e) {
-        Trace.log(step+" "+e+" at "+java.util.Arrays.stream(e.getStackTrace()).limit(5)
+        Trace.log(step+" "+e.getClass().getSimpleName()+" at "+java.util.Arrays.stream(e.getStackTrace()).limit(5)
             .map(StackTraceElement::toString).collect(java.util.stream.Collectors.joining(" | ")));
     }
     static void show(Context c,TestService.Trial call) {
         boolean active=call.getState()==android.telecom.Connection.STATE_ACTIVE;
         String caption=active?(call.record?"Đang thử micro · Tối đa 30 giây":"Thử tên · Không ghi âm")
             :(TestService.ADDRESS.equals(call.identity)?TestService.NUMBER:"Cuộc gọi thử");
+        String title=call.probe?"ZW Notice":TestService.NAME;
         if(instance!=null) {
             try {
-                Person.Builder caller=new Person.Builder().setName(TestService.NAME).setIcon(avatar());
+                Person.Builder caller=new Person.Builder().setName(title).setIcon(avatar());
                 if(call.identity!=null) caller.setUri(call.identity.toString());
                 Person person=caller.build();
                 Notification.CallStyle style=active
@@ -102,7 +107,7 @@ public final class TrialUi extends Service {
         }
         try {
             channel(c);
-            Notification.Builder b=builder(c).setContentTitle(TestService.NAME)
+            Notification.Builder b=builder(c).setContentTitle(title)
                 .setContentText(caption);
             if(active) b.addAction(0,"Kết thúc",call.action("end"));
             else b.addAction(0,"Từ chối",call.action("reject")).addAction(0,"Nghe",call.action("answer"));

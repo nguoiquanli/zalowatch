@@ -22,8 +22,15 @@ public class TestService extends ConnectionService {
         call.setAudioModeIsVoip(true);
         if(call.identity!=null) call.setAddress(call.identity,TelecomManager.PRESENTATION_ALLOWED);
         call.setCallerDisplayName(NAME,TelecomManager.PRESENTATION_ALLOWED);
+        if(call.probe) {
+            call.setStatusHints(new StatusHints("ZW Status",android.graphics.drawable.Icon.createWithResource(
+                this,android.R.drawable.sym_action_call),null));
+            Bundle extras=new Bundle();
+            extras.putString(Connection.EXTRA_CALL_SUBJECT,"ZW Subject");
+            call.putExtras(extras);
+        }
         call.setRinging();
-        Trace.log("Test RINGING name="+NAME+" address="+call.identity+" avatar=MA");
+        Trace.log("Test RINGING name="+NAME+" addressScheme="+(call.identity==null?"none":call.identity.getScheme())+" avatar=MA");
         new Handler(getMainLooper()).postDelayed(()->{ if(call.getState()==Connection.STATE_RINGING) call.end(DisconnectCause.LOCAL,"ring timeout"); },45000);
         return call;
     }
@@ -47,6 +54,7 @@ public class TestService extends ConnectionService {
         }
     }
     final class Trial extends Connection {
+        final boolean probe=TrialUi.probe();
         final Uri identity=TrialUi.address();
         final boolean record=TrialUi.withAudio();
         TrialAudio audio;

@@ -15,6 +15,12 @@ LSPosed module for Zalo calls through Android Telecom. Package `cv.nguoiquanli.z
 - For audio testing, select **Ghi âm** and allow microphone access. The phone rings for up to 45 seconds. After answering, the simulator plays Blued five times and records microphone input until hangup or 30 seconds. Speak after the fifth tone. Check Download/ZaloWatch/Reply-*.m4a locally. Recording is independent of debug logging. No network calls or recording of real Zalo calls. Debug logs include device names and route types.
 - Verify real Zalo calls separately with the phone locked and unlocked. Check the watch controls, two-way audio, remote hangup and Bluetooth routing. A mirrored notification alone does not prove native call integration.
 
+### Caller identification
+
+Choose **Đối chiếu nguồn tên** and **Thử tên**. The test sends separate labels for the Telecom caller (Minh Anh · Thử ZW), requested phone account (ZW Account), status (ZW Status), subject (ZW Subject) and notification (ZW Notice). Android may replace a self-managed account label with the app name. Only the watch screen can confirm what it renders.
+
+For **Số đã lưu trong danh bạ**, enter a test number already synced to the watch. Use a contact whose name differs from the labels above. This creates an incoming simulation only. The simulator sends the number to local Telecom and the notification system, does not request contacts access and omits the number from its diagnostic log. Do not use callback actions on a test number.
+
 ## Compatibility
 
 Android 14+, Zalo 26.11.01+. The APK uses a fixed versionCode of 2147483647. Release versions change versionName only. The gate is enabled on API 34–36 and left unchanged on later Android versions. The host gate affects group calls and audio routing too. Disable the module and restart Zalo to restore default behavior.

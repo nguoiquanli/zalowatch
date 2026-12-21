@@ -8,8 +8,10 @@ import android.widget.Toast;
 
 public class TestActivity extends Activity {
     private boolean debug, audio;
-    private int mode;
-    private static final String[] OPTIONS={"Kiểu Zalo (Zalo:Call)","Chỉ tên, bỏ địa chỉ","Tên và số +1 202-555-0147"};
+    private int mode=3;
+    private android.widget.EditText number;
+    private String digits;
+    private static final String[] OPTIONS={"Kiểu Zalo (Zalo:Call)","Chỉ tên, bỏ địa chỉ","Tên và số +1 202-555-0147","Đối chiếu nguồn tên","Số đã lưu trong danh bạ"};
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         debug=getIntent().getBooleanExtra("debug",true);
@@ -19,7 +21,8 @@ public class TestActivity extends Activity {
         logging.setOnCheckedChangeListener((button,on)->debug=on);
         if(b!=null) {
             audio=b.getBoolean("audio");
-            mode=b.getInt("mode");
+            mode=b.getInt("mode",3);
+            digits=b.getString("digits");
             debug=b.getBoolean("debug");
             if(b.getBoolean("waiting")) { waiting=true; return; }
             logging.setChecked(debug);
@@ -34,9 +37,23 @@ public class TestActivity extends Activity {
         modes.setAdapter(adapter);
         modes.setSelection(mode);
         panel.addView(modes);
+        number=new android.widget.EditText(this);
+        number.setHint("Số liên hệ thử đã đồng bộ");
+        number.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+        number.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
+        number.setText(digits);
+        number.setVisibility(mode==4?android.view.View.VISIBLE:android.view.View.GONE);
+        modes.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+            public void onItemSelected(android.widget.AdapterView<?> parent,android.view.View v,int i,long id) {
+                mode=i;
+                number.setVisibility(i==4?android.view.View.VISIBLE:android.view.View.GONE);
+            }
+        });
+        panel.addView(number);
         panel.addView(logging);
         new AlertDialog.Builder(this).setTitle("Zalo Watch").setView(panel)
-            .setMessage(TestService.NAME+"\n\nThử tên không dùng micro. Nếu chọn Ghi âm, khi nghe máy bạn sẽ nghe Blued 5 lần và micro sẽ ghi tối đa 30 giây vào Download/ZaloWatch, kể cả khi tắt log.")
+            .setMessage(TestService.NAME+"\nChỉ mô phỏng cuộc gọi đến, không quay số. Thử tên không dùng micro. Nếu chọn Ghi âm, khi nghe máy bạn sẽ nghe Blued 5 lần và micro sẽ ghi tối đa 30 giây vào Download/ZaloWatch, kể cả khi tắt log.")
             .setNegativeButton("Hủy",(d,i)->finish())
             .setOnCancelListener(d->finish())
             .setNeutralButton("Thử tên",(d,i)->begin(modes.getSelectedItemPosition(),false))
@@ -49,10 +66,17 @@ public class TestActivity extends Activity {
         state.putBoolean("audio",audio);
         state.putBoolean("debug",debug);
         state.putInt("mode",mode);
+        if(waiting && mode==4) state.putString("digits",digits);
     }
     private void begin(int selected,boolean record) {
         mode=selected;
         audio=record;
+        if(mode==4) {
+            digits=number.getText().toString().replaceAll("[ ()-]","");
+            if(!digits.matches("[+]?[0-9]{7,15}")) {
+                fail("Nhập số điện thoại thử từ 7 đến 15 chữ số."); return;
+            }
+        } else digits=null;
         if(granted()) { launch(); return; }
         waiting=true;
         requestPermissions(audio?new String[]{android.Manifest.permission.POST_NOTIFICATIONS,android.Manifest.permission.RECORD_AUDIO}
@@ -74,13 +98,23 @@ public class TestActivity extends Activity {
         try {
             TelecomManager tm=getSystemService(TelecomManager.class);
             PhoneAccountHandle h=new PhoneAccountHandle(new ComponentName(this,TestService.class),"WatchTest");
-            tm.registerPhoneAccount(PhoneAccount.builder(h,"Zalo Watch")
-                .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED).build());
+            if(TestService.current!=null || TrialUi.pending()) { fail("Đang có cuộc gọi thử."); return; }
+            boolean probe=mode>=3;
+            int caps=PhoneAccount.CAPABILITY_SELF_MANAGED;
+            if(probe) caps|=PhoneAccount.CAPABILITY_CALL_SUBJECT;
+            tm.registerPhoneAccount(PhoneAccount.builder(h,probe?"ZW Account":"Zalo Watch")
+                .setCapabilities(caps).build());
+            if(probe) {
+                try {
+                PhoneAccount actual=tm.getPhoneAccount(h);
+                Trace.log("Probe label retained="+(actual!=null && "ZW Account".contentEquals(String.valueOf(actual.getLabel()))));
+                } catch(SecurityException e) { Trace.log("Probe label unavailable"); }
+            }
             if(!tm.isIncomingCallPermitted(h)||TestService.current!=null||TrialUi.pending()) {
                 fail("Telecom chưa cho phép cuộc gọi thử."); return;
             }
             Trace.log("Test registered, requesting incoming call");
-            startForegroundService(new Intent(this,TrialUi.class).putExtra("mode",mode).putExtra("audio",audio));
+            startForegroundService(new Intent(this,TrialUi.class).putExtra("digits",digits).putExtra("mode",mode).putExtra("audio",audio));
             finish();
         } catch(Exception e) {
             TrialUi.report("Incoming request",e);
