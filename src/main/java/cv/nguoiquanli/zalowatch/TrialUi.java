@@ -19,7 +19,7 @@ public final class TrialUi extends Service {
             TestService.Trial call=TestService.current;
             if(call==null) {
                 publish(builder(this).setContentTitle("Zalo Watch")
-                    .setContentText("Đang kết nối Telecom…").setSilent(true).build());
+                    .setContentText("Đang kết nối Telecom…").setOnlyAlertOnce(true).build());
                 timer.postDelayed(()->{
                     if(TestService.current==null) close(this);
                 },10000);
