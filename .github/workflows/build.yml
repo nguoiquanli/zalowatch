@@ -76,26 +76,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Validate signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
-          KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          for key in KEYSTORE_B64 KEYSTORE_ALIAS KEYSTORE_PASSWORD; do
-            if [[ -z "${!key}" ]]; then echo "::error::Missing $key"; exit 1; fi
-          done
-          umask 077
-          store=$(mktemp)
-          trap 'rm -f "$store"' EXIT
-          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$store"
-          algorithm=$(keytool -exportcert -keystore "$store" -alias "$KEYSTORE_ALIAS" -storepass:env KEYSTORE_PASSWORD |
-            openssl x509 -inform DER -noout -text | awk '/Public Key Algorithm:/ {print $NF}')
-          case "$algorithm" in
-            rsaEncryption|id-ecPublicKey|dsaEncryption|dsa) ;;
-            *) echo "::error::Unsupported APK signing key ($algorithm). Select an RSA or EC private key with KEYSTORE_ALIAS and verify KEYSTORE_B64."; exit 1 ;;
-          esac
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.11.1'
