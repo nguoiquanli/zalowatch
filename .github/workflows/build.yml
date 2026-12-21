@@ -28,24 +28,6 @@ concurrency:
   group: zalowatch-release
   cancel-in-progress: false
 jobs:
-  cleanup:
-    if: github.event_name == 'push' && github.event.before == '2b43e33ecfc481d8b610b84896d5466afc209388'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-    steps:
-      - name: Remove previous Actions artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          api="repos/$GITHUB_REPOSITORY/actions/artifacts"
-          gh api --paginate "$api?per_page=100" --jq '.artifacts[].id' > "$RUNNER_TEMP/ids"
-          while read -r id; do
-            echo "Deleting artifact $id"
-            gh api --method DELETE "$api/$id"
-          done < "$RUNNER_TEMP/ids"
-          test "$(gh api "$api" --jq '.total_count')" = 0
   release:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
