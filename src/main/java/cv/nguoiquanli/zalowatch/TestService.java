@@ -20,10 +20,10 @@ public class TestService extends ConnectionService {
         current=call;
         call.setConnectionProperties(Connection.PROPERTY_SELF_MANAGED);
         call.setAudioModeIsVoip(true);
-        call.setAddress(ADDRESS,TelecomManager.PRESENTATION_ALLOWED);
+        if(call.identity!=null) call.setAddress(call.identity,TelecomManager.PRESENTATION_ALLOWED);
         call.setCallerDisplayName(NAME,TelecomManager.PRESENTATION_ALLOWED);
         call.setRinging();
-        Trace.log("Test RINGING name="+NAME+" phone="+NUMBER+" avatar=MA");
+        Trace.log("Test RINGING name="+NAME+" address="+call.identity+" avatar=MA");
         new Handler(getMainLooper()).postDelayed(()->{ if(call.getState()==Connection.STATE_RINGING) call.end(DisconnectCause.LOCAL,"ring timeout"); },45000);
         return call;
     }
@@ -47,6 +47,8 @@ public class TestService extends ConnectionService {
         }
     }
     final class Trial extends Connection {
+        final Uri identity=TrialUi.address();
+        final boolean record=TrialUi.withAudio();
         TrialAudio audio;
         final long id=System.nanoTime();
         PendingIntent action(String key) {
@@ -57,9 +59,12 @@ public class TestService extends ConnectionService {
         @Override public void onAnswer() {
             if(current!=this||getState()!=STATE_RINGING) return;
             setActive(); Trace.log("Test ACTIVE"); TrialUi.show(TestService.this,this);
-            audio=new TrialAudio(TestService.this);
+
             new Handler(getMainLooper()).postDelayed(()->end(DisconnectCause.LOCAL,"30s test complete"),30000);
-            audio.start();
+            if(record) {
+                audio=new TrialAudio(TestService.this);
+                audio.start();
+            }
         }
         @Override public void onAnswer(int video) { onAnswer(); }
         @Override public void onDisconnect() { end(DisconnectCause.LOCAL,"disconnect"); }

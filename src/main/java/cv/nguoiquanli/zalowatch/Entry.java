@@ -92,7 +92,16 @@ public final class Entry implements IXposedHookLoadPackage {
                     if(!Trace.active()) return;
                     String msg=type.getSimpleName()+"."+name;
                     if(p.hasThrowable()) msg+=" failed="+p.getThrowable().getClass().getSimpleName();
-                    if(p.getResult() instanceof Connection conn) msg+=" created="+Connection.stateToString(conn.getState());
+                    if(p.getResult() instanceof Connection conn) {
+                        android.net.Uri uri=conn.getAddress();
+                        String scheme=uri==null?"none":uri.getScheme();
+                        if(!"tel".equalsIgnoreCase(scheme) && !"zalo".equalsIgnoreCase(scheme)
+                                && !"sip".equalsIgnoreCase(scheme) && uri!=null) scheme="other";
+                        msg+=" created="+Connection.stateToString(conn.getState())
+                            +" scheme="+scheme+" addressPresentation="+conn.getAddressPresentation()
+                            +" hasCallerName="+!android.text.TextUtils.isEmpty(conn.getCallerDisplayName())
+                            +" namePresentation="+conn.getCallerDisplayNamePresentation();
+                    }
                     if(p.thisObject instanceof Connection conn) msg+=" state="+Connection.stateToString(conn.getState());
                     for(Object arg:p.args) {
                         if(arg instanceof CallEndpoint ep) msg+=" endpoint="+ep.getEndpointType();

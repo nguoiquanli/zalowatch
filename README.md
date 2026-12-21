@@ -11,7 +11,8 @@ LSPosed module for Zalo calls through Android Telecom. Package `cv.nguoiquanli.z
 
 ## Verification
 
-- Select **Giả lập cuộc gọi** or open the **Zalo Watch** launcher icon, confirm and allow notifications. Allow microphone access and confirm recording. Look for Minh Anh · Thử ZW, +1 202-555-0147 and the MA avatar (notification only). The phone rings for up to 45 seconds. After answering, the simulator plays Blued five times and records microphone input until hangup or 30 seconds. Speak after the fifth tone. Check Download/ZaloWatch/Reply-*.m4a locally. Recording is independent of debug logging. No network calls or recording of real Zalo calls. Debug logs include device names and route types.
+- Select **Giả lập cuộc gọi** or open the **Zalo Watch** launcher icon, confirm and allow notifications. Choose the Zalo-style address, no address, or the original test number. Select **Thử tên** for a silent identity test without microphone permission. Check whether the watch shows Minh Anh · Thử ZW, the address, or a placeholder. The MA avatar is supplied in the notification only. The test account is always Zalo Watch.
+- For audio testing, select **Ghi âm** and allow microphone access. The phone rings for up to 45 seconds. After answering, the simulator plays Blued five times and records microphone input until hangup or 30 seconds. Speak after the fifth tone. Check Download/ZaloWatch/Reply-*.m4a locally. Recording is independent of debug logging. No network calls or recording of real Zalo calls. Debug logs include device names and route types.
 - Verify real Zalo calls separately with the phone locked and unlocked. Check the watch controls, two-way audio, remote hangup and Bluetooth routing. A mirrored notification alone does not prove native call integration.
 
 ## Compatibility

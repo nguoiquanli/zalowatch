@@ -10,6 +10,16 @@ public final class TrialUi extends Service {
     private static TrialUi instance;
     static boolean pending() { return instance!=null; }
     static boolean expecting;
+    private int mode;
+    private boolean audio;
+    static boolean withAudio() { return instance!=null && instance.audio; }
+    static android.net.Uri address() {
+        return switch(instance.mode) {
+            case 1 -> null;
+            case 2 -> TestService.ADDRESS;
+            default -> android.net.Uri.parse("Zalo:Call");
+        };
+    }
     private static android.graphics.drawable.Icon avatar() {
         android.graphics.Bitmap b=android.graphics.Bitmap.createBitmap(192,192,android.graphics.Bitmap.Config.ARGB_8888);
         android.graphics.Canvas c=new android.graphics.Canvas(b);
@@ -30,6 +40,9 @@ public final class TrialUi extends Service {
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
         if(instance!=null) return START_NOT_STICKY;
         instance=this;
+        mode=intent.getIntExtra("mode",0);
+        audio=intent.getBooleanExtra("audio",false);
+        Trace.log("Simulation mode="+mode+" address="+address()+" audio="+audio);
         try {
             channel(this);
             TestService.Trial call=TestService.current;
@@ -39,7 +52,7 @@ public final class TrialUi extends Service {
                 android.telecom.PhoneAccountHandle h=new android.telecom.PhoneAccountHandle(
                     new ComponentName(this,TestService.class),"WatchTest");
                 Bundle extras=new Bundle();
-                extras.putParcelable(android.telecom.TelecomManager.EXTRA_INCOMING_CALL_ADDRESS,TestService.ADDRESS);
+                if(address()!=null) extras.putParcelable(android.telecom.TelecomManager.EXTRA_INCOMING_CALL_ADDRESS,address());
                 expecting=true;
                 getSystemService(android.telecom.TelecomManager.class).addNewIncomingCall(h,extras);
                 timer.postDelayed(()->{
@@ -63,7 +76,7 @@ public final class TrialUi extends Service {
             .setCategory(Notification.CATEGORY_CALL).setOngoing(true);
     }
     private void publish(Notification n) {
-        startForeground(ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL|ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+        startForeground(ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL|(audio?ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE:0));
     }
     static void report(String step,Exception e) {
         Trace.log(step+" "+e+" at "+java.util.Arrays.stream(e.getStackTrace()).limit(5)
@@ -71,14 +84,18 @@ public final class TrialUi extends Service {
     }
     static void show(Context c,TestService.Trial call) {
         boolean active=call.getState()==android.telecom.Connection.STATE_ACTIVE;
+        String caption=active?(call.record?"Đang thử micro · Tối đa 30 giây":"Thử tên · Không ghi âm")
+            :(TestService.ADDRESS.equals(call.identity)?TestService.NUMBER:"Cuộc gọi thử");
         if(instance!=null) {
             try {
-                Person person=new Person.Builder().setName(TestService.NAME).setUri(TestService.ADDRESS.toString()).setIcon(avatar()).build();
+                Person.Builder caller=new Person.Builder().setName(TestService.NAME).setIcon(avatar());
+                if(call.identity!=null) caller.setUri(call.identity.toString());
+                Person person=caller.build();
                 Notification.CallStyle style=active
                     ?Notification.CallStyle.forOngoingCall(person,call.action("end"))
                     :Notification.CallStyle.forIncomingCall(person,call.action("reject"),call.action("answer"));
                 instance.publish(builder(c).setStyle(style).setLargeIcon(avatar())
-                    .setSubText(active?"Đang thử micro · Tối đa 30 giây":TestService.NUMBER).build());
+                    .setSubText(caption).build());
                 Trace.log("Foreground CallStyle posted active="+active);
                 return;
             } catch(RuntimeException e) { report("CallStyle",e); }
@@ -86,7 +103,7 @@ public final class TrialUi extends Service {
         try {
             channel(c);
             Notification.Builder b=builder(c).setContentTitle(TestService.NAME)
-                .setContentText(active?"Đang thử micro · Tối đa 30 giây":TestService.NUMBER);
+                .setContentText(caption);
             if(active) b.addAction(0,"Kết thúc",call.action("end"));
             else b.addAction(0,"Từ chối",call.action("reject")).addAction(0,"Nghe",call.action("answer"));
             c.getSystemService(NotificationManager.class).notify(ID,b.build());
