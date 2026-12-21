@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <application android:label="Zalo Watch" android:allowBackup="false" android:theme="@android:style/Theme.Material.Dialog.Alert">
+        <meta-data android:name="xposedmodule" android:value="true"/>
+        <meta-data android:name="xposedminversion" android:value="82"/>
+        <meta-data android:name="xposeddescription" android:value="Zalo calls on Android Telecom and connected watches"/>
+        <meta-data android:name="xposedscope" android:resource="@array/scope"/>
+        <activity android:name=".TestActivity" android:exported="true"/>
+        <service android:name=".TestService" android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.telecom.ConnectionService"/></intent-filter>
+        </service>
+    </application>
+</manifest>
