@@ -8,11 +8,27 @@ import android.os.*;
 /** Started by the visible confirmation screen. Telecom owns the connection separately. */
 public final class TrialUi extends Service {
     private static TrialUi instance;
+    static boolean pending() { return instance!=null; }
+    static boolean expecting;
+    private static android.graphics.drawable.Icon avatar() {
+        android.graphics.Bitmap b=android.graphics.Bitmap.createBitmap(192,192,android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c=new android.graphics.Canvas(b);
+        android.graphics.Paint p=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xff1959cb);
+        c.drawCircle(96,96,96,p);
+        p.setColor(0xffffffff);
+        p.setTextSize(78);
+        p.setFakeBoldText(true);
+        p.setTextAlign(android.graphics.Paint.Align.CENTER);
+        c.drawText("MA",96,123,p);
+        return android.graphics.drawable.Icon.createWithBitmap(b);
+    }
     private final Handler timer=new Handler(Looper.getMainLooper());
     private static final int ID=17;
     private static final String CHANNEL="trial";
     @Override public IBinder onBind(Intent intent) { return null; }
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
+        if(instance!=null) return START_NOT_STICKY;
         instance=this;
         try {
             channel(this);
@@ -20,13 +36,20 @@ public final class TrialUi extends Service {
             if(call==null) {
                 publish(builder(this).setContentTitle("Zalo Watch")
                     .setContentText("Đang kết nối Telecom…").setOnlyAlertOnce(true).build());
+                android.telecom.PhoneAccountHandle h=new android.telecom.PhoneAccountHandle(
+                    new ComponentName(this,TestService.class),"WatchTest");
+                Bundle extras=new Bundle();
+                extras.putParcelable(android.telecom.TelecomManager.EXTRA_INCOMING_CALL_ADDRESS,TestService.ADDRESS);
+                expecting=true;
+                getSystemService(android.telecom.TelecomManager.class).addNewIncomingCall(h,extras);
                 timer.postDelayed(()->{
                     if(TestService.current==null) close(this);
                 },10000);
             } else show(this,call);
         } catch(RuntimeException e) {
             report("foreground setup",e);
-            stopSelf();
+            android.widget.Toast.makeText(this,"Không tạo được cuộc gọi thử. Hãy kiểm tra log.",1).show();
+            close(this);
         }
         return START_NOT_STICKY;
     }
@@ -40,7 +63,7 @@ public final class TrialUi extends Service {
             .setCategory(Notification.CATEGORY_CALL).setOngoing(true);
     }
     private void publish(Notification n) {
-        startForeground(ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL);
+        startForeground(ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL|ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
     }
     static void report(String step,Exception e) {
         Trace.log(step+" "+e+" at "+java.util.Arrays.stream(e.getStackTrace()).limit(5)
@@ -50,11 +73,12 @@ public final class TrialUi extends Service {
         boolean active=call.getState()==android.telecom.Connection.STATE_ACTIVE;
         if(instance!=null) {
             try {
-                Person person=new Person.Builder().setName(TestService.NAME).build();
+                Person person=new Person.Builder().setName(TestService.NAME).setUri(TestService.ADDRESS.toString()).setIcon(avatar()).build();
                 Notification.CallStyle style=active
                     ?Notification.CallStyle.forOngoingCall(person,call.action("end"))
                     :Notification.CallStyle.forIncomingCall(person,call.action("reject"),call.action("answer"));
-                instance.publish(builder(c).setStyle(style).build());
+                instance.publish(builder(c).setStyle(style).setLargeIcon(avatar())
+                    .setSubText(active?"Đang thử micro · Tối đa 30 giây":TestService.NUMBER).build());
                 Trace.log("Foreground CallStyle posted active="+active);
                 return;
             } catch(RuntimeException e) { report("CallStyle",e); }
@@ -62,7 +86,7 @@ public final class TrialUi extends Service {
         try {
             channel(c);
             Notification.Builder b=builder(c).setContentTitle(TestService.NAME)
-                .setContentText(active?"Đã kết nối · Không có âm thanh thoại":"Cuộc gọi thử đến");
+                .setContentText(active?"Đang thử micro · Tối đa 30 giây":TestService.NUMBER);
             if(active) b.addAction(0,"Kết thúc",call.action("end"));
             else b.addAction(0,"Từ chối",call.action("reject")).addAction(0,"Nghe",call.action("answer"));
             c.getSystemService(NotificationManager.class).notify(ID,b.build());
@@ -73,6 +97,7 @@ public final class TrialUi extends Service {
         }
     }
     static void close(Context c) {
+        expecting=false;
         if(instance!=null) {
             instance.stopForeground(STOP_FOREGROUND_REMOVE);
             instance.stopSelf();
@@ -82,7 +107,7 @@ public final class TrialUi extends Service {
     }
     @Override public void onDestroy() {
         timer.removeCallbacksAndMessages(null);
-        if(instance==this) instance=null;
+        if(instance==this) { instance=null; expecting=false; }
         super.onDestroy();
     }
 }

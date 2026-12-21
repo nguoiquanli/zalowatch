@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <application android:label="Zalo Watch" android:allowBackup="false" android:theme="@android:style/Theme.Material.Dialog.Alert">
         <meta-data android:name="xposedmodule" android:value="true"/>
         <meta-data android:name="xposedminversion" android:value="82"/>
@@ -20,7 +22,7 @@
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
         </activity>
-        <service android:name=".TrialUi" android:exported="false" android:foregroundServiceType="phoneCall"/>
+        <service android:name=".TrialUi" android:exported="false" android:foregroundServiceType="phoneCall|microphone"/>
         <receiver android:name=".TestService$Control" android:exported="false"/>
         <service android:name=".TestService" android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE" android:exported="true">
             <intent-filter><action android:name="android.telecom.ConnectionService"/></intent-filter>
