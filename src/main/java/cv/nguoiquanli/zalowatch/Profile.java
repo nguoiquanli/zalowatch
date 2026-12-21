@@ -88,23 +88,29 @@ final class Profile {
                 +"\n\nCuộc gọi thử dùng Telecom riêng, không liên lạc với người khác.")
             .setView(debug).setNegativeButton("Đóng",null)
             .setPositiveButton("Giả lập cuộc gọi",(d,i)->{
+                Context app=a.getApplicationContext();
+                Trace.log("Simulator user="+android.os.Process.myUserHandle()+" host="+a.getClass().getName());
+                Intent request=new Intent(Entry.MODULE+".TEST_CALL").setPackage(Entry.MODULE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("debug",Trace.active());
                 try {
-                    Trace.log("Simulator launch MAIN user="+android.os.Process.myUserHandle());
-                    ComponentName target=new ComponentName(Entry.MODULE,Entry.MODULE+".TestActivity");
-                    a.startActivity(Intent.makeMainActivity(target).putExtra("debug",Trace.active()));
-                } catch(RuntimeException e) {
-                    Entry.error("Simulator MAIN",e);
-                    try {
-                        IntentSender sender=a.getPackageManager().getLaunchIntentSenderForPackage(Entry.MODULE);
-                        a.startIntentSender(sender,new Intent().putExtra("debug",Trace.active()),0,0,0);
-                        Trace.log("Simulator requested via package launch sender");
-                    } catch(Exception fallback) {
-                        Entry.error("Simulator launch sender",fallback);
-                        new AlertDialog.Builder(a).setTitle(LABEL)
-                            .setMessage("Hãy mở biểu tượng Zalo Watch trên điện thoại để thử cuộc gọi. Kiểm tra Zalo và module có cùng hồ sơ người dùng.")
-                            .setPositiveButton("Đóng",null).show();
-                    }
-                }
+                    app.startActivity(request);
+                    Trace.log("Simulator requested via application context");
+                    return;
+                } catch(RuntimeException e) { launchError("Package action",e); }
+                try {
+                    IntentSender sender=app.getPackageManager().getLaunchIntentSenderForPackage(Entry.MODULE);
+                    sender.sendIntent(app,0,new Intent().putExtra("debug",Trace.active()),null,null);
+                    Trace.log("Simulator requested via system launcher");
+                    return;
+                } catch(Exception e) { launchError("System launcher",e); }
+                new AlertDialog.Builder(a).setTitle(LABEL)
+                    .setMessage("Zalo không mở được module. Hãy mở biểu tượng Zalo Watch trên điện thoại. Nếu dùng tính năng ẩn ứng dụng, hãy kiểm tra Zalo có thấy Zalo Watch không.")
+                    .setPositiveButton("Đóng",null).show();
             }).show();
+    }
+    private static void launchError(String step,Exception e) {
+        Entry.error(step,e);
+        StackTraceElement[] frames=e.getStackTrace();
+        Trace.log(step+" "+e+" "+Arrays.toString(Arrays.copyOf(frames,Math.min(5,frames.length))));
     }
 }

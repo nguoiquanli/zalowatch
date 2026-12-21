@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL"/>
     <application android:label="Zalo Watch" android:allowBackup="false" android:theme="@android:style/Theme.Material.Dialog.Alert">
         <meta-data android:name="xposedmodule" android:value="true"/>
         <meta-data android:name="xposedminversion" android:value="82"/>
@@ -13,7 +15,12 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS"/>
             </intent-filter>
+            <intent-filter>
+                <action android:name="cv.nguoiquanli.zalowatch.TEST_CALL"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
         </activity>
+        <service android:name=".TrialUi" android:exported="false" android:foregroundServiceType="phoneCall"/>
         <receiver android:name=".TestService$Control" android:exported="false"/>
         <service android:name=".TestService" android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE" android:exported="true">
             <intent-filter><action android:name="android.telecom.ConnectionService"/></intent-filter>

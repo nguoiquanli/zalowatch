@@ -42,9 +42,16 @@ public class TestActivity extends Activity {
                 fail("Telecom chưa cho phép cuộc gọi thử."); return;
             }
             Trace.log("Test registered, requesting incoming call");
+            try {
+                startService(new Intent(this,TrialUi.class));
+            } catch(RuntimeException e) { TrialUi.report("Start phoneCall service",e); }
             tm.addNewIncomingCall(h,new Bundle());
             finish();
-        } catch(Exception e) { fail("Telecom: "+e.getClass().getSimpleName()); }
+        } catch(Exception e) {
+            TrialUi.report("Incoming request",e);
+            if(TestService.current==null) TrialUi.close(this);
+            fail("Telecom: "+e.getClass().getSimpleName());
+        }
     }
     private void fail(String msg) {
         Trace.log(msg);
