@@ -23,6 +23,10 @@ public final class Entry implements IXposedHookLoadPackage {
         return a>26 || a==26 && (b>11 || b==11 && c>=1);
     }
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
+        if(WatchLink.PACKAGE.equals(lp.packageName) && lp.packageName.equals(lp.processName) && Build.VERSION.SDK_INT>=34) {
+            Manager.install();
+            return;
+        }
         if(!HOST.equals(lp.packageName)||!HOST.equals(lp.processName)) return;
         XposedHelpers.findAndHookMethod(Application.class,"attach",Context.class,new XC_MethodHook(){
             protected void afterHookedMethod(MethodHookParam p) {
@@ -90,8 +94,9 @@ public final class Entry implements IXposedHookLoadPackage {
             XposedBridge.hookMethod(method,new XC_MethodHook(){
                 protected void afterHookedMethod(MethodHookParam p) {
                     if(name.equals("onCreateIncomingConnection") && p.getResult() instanceof Connection incoming
-                            && p.thisObject instanceof Context context && prefs.getBoolean("callerCard",false)) {
-                        CallerCard.observe(context,incoming);
+                            && p.thisObject instanceof Context context) {
+                        WatchLink.observe(context,incoming);
+                        if(prefs.getBoolean("callerCard",false)) CallerCard.observe(context,incoming);
                     }
                     if(!Trace.active()) return;
                     String msg=type.getSimpleName()+"."+name;

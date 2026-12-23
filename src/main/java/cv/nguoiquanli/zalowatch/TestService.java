@@ -30,6 +30,7 @@ public class TestService extends ConnectionService {
             call.putExtras(extras);
         }
         call.setRinging();
+        WatchLink.observe(this,call);
         Trace.log("Test RINGING name="+NAME+" addressScheme="+(call.identity==null?"none":call.identity.getScheme())+" avatar=MA");
         new Handler(getMainLooper()).postDelayed(()->{ if(call.getState()==Connection.STATE_RINGING) call.end(DisconnectCause.LOCAL,"ring timeout"); },45000);
         return call;

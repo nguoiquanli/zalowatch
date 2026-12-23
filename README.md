@@ -5,11 +5,13 @@ LSPosed module for Zalo calls through Android Telecom. Package `cv.nguoiquanli.z
 ## Setup
 
 1. Download **ZaloWatch.apk** from [Releases](https://github.com/nguoiquanli/zalowatch/releases). Uninstall the old CI debug module before installing the first signed build. Leave Zalo installed.
-2. Enable the module for **Zalo** (`com.zing.zalo`) only. Force-stop and reopen Zalo.
+2. Enable the module for **Zalo** (`com.zing.zalo`) and **Watch8 Manager** (`com.samsung.wearable.watchuniteplugin`) in LSPosed. Reboot the phone and check that Galaxy Wearable is connected.
 3. Open **Cá nhân → Zalo Watch**. When detected, the full remote profile layout is switched to Zalo's native list.
 4. Enable debug if needed. Text logs in `Download/ZaloWatch` include versions, hook targets, connection events and audio route types. The simulator reads the switch at launch. Existing files remain after logging is disabled.
 
 ## Verification
+
+The phone sends the allowed incoming caller name and state to the scoped Samsung plugin. The plugin uses Samsung’s primary caller info channel to the paired watch. No contact writes or watch APK required. This integration depends on Samsung internal methods. Tested signatures were inspected in Watch8 Manager 2.2.17.26120151. Verify on hardware with debug enabled. Look for WatchLink, Manager source, then Manager dispatch in separate logs. Dispatch does not confirm watch rendering. Concurrent calls can only be detected when visible to the plugin or the module.
 
 - Select **Giả lập cuộc gọi** or open the **Zalo Watch** launcher icon, confirm and allow notifications. Choose the Zalo-style address, no address, or the original test number. Select **Thử tên** for a silent identity test without microphone permission. Check whether the watch shows Minh Anh · Thử ZW, the address, or a placeholder. The MA avatar is supplied in the notification only. The test account is always Zalo Watch.
 - For audio testing, select **Ghi âm** and allow microphone access. The phone rings for up to 45 seconds. After answering, the simulator plays Blued five times and records microphone input until hangup or 30 seconds. Speak after the fifth tone. Check Download/ZaloWatch/Reply-*.m4a locally. Recording is independent of debug logging. No network calls or recording of real Zalo calls. Debug logs include device names and route types.
