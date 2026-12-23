@@ -23,6 +23,8 @@ final class Manager extends BroadcastReceiver {
     private volatile State current;
     private volatile boolean confirmed;
     private boolean serviceHook;
+    private long lastRequest;
+    private volatile int generation;
     private final ThreadLocal<State> sending=new ThreadLocal<>();
     private static Manager instance;
 
@@ -69,9 +71,9 @@ final class Manager extends BroadcastReceiver {
                 } else if(confirmed && s!=null && s.valid() && p.args[1] instanceof Intent original
                         && !original.getBooleanExtra("isEmergencyCall",false)
                         && !original.getBooleanExtra("isSpamOrRiskCall",false)
-                        && android.text.TextUtils.isEmpty(original.getStringExtra(s.slot))) {
+                        && !s.name.equals(original.getStringExtra(s.slot))) {
                     p.args[1]=new Intent(original).putExtra(s.slot,s.name);
-                    Trace.log("Manager filled empty Samsung label "+s.slot);
+                    Trace.log("Manager updated Samsung label "+s.slot);
                 }
             }
         });
@@ -93,6 +95,26 @@ final class Manager extends BroadcastReceiver {
             }
             serviceHook=true;
         } catch(Throwable e) { Entry.error("Manager service",e); }
+        try {
+            Class<?> listener=cl.loadClass(ROOT+"incallui.InCallUiWearableListenerService");
+            XposedBridge.hookAllMethods(listener,"onMessageReceived",new XC_MethodHook(){
+                protected void afterHookedMethod(MethodHookParam p) {
+                    State snapshot=current;
+                    if(snapshot==null || p.args.length!=1) return;
+                    try {
+                        Object path=XposedHelpers.callMethod(p.args[0],"getPath");
+                        if(!"/w_apps_incallui/primary_caller_info".equals(path)) return;
+                        main.post(()->{
+                            long now=SystemClock.elapsedRealtime();
+                            if(current!=snapshot || !snapshot.valid() || now-lastRequest<500) return;
+                            lastRequest=now;
+                            Trace.log("Manager watch request "+snapshot.slot);
+                            send(snapshot,generation);
+                        });
+                    } catch(Throwable e) { Entry.error("Manager request",e); }
+                }
+            });
+        } catch(Throwable e) { Entry.error("Manager listener",e); }
         c.registerReceiver(this,new IntentFilter(WatchLink.ACTION),Context.RECEIVER_EXPORTED);
         XposedBridge.log("ZaloWatch Manager ready service="+serviceHook);
     }
@@ -134,19 +156,26 @@ final class Manager extends BroadcastReceiver {
         State next=sessions.size()==1?sessions.values().iterator().next():null;
         if(next!=null && (next.name==null || calls.size()>1 ||
                 (!calls.isEmpty() && !next.owner.equals(owner(calls.iterator().next()))))) next=null;
-        confirmed=next!=null && calls.size()==1;
-        if(current==next) return;
+        boolean matched=next!=null && calls.size()==1;
+        // The sender often beats onCallAdded. Confirmation is a new delivery event
+        // even if the State object and the displayed name are unchanged.
+        if(current==next && confirmed==matched) return;
+        confirmed=false;
+        int token=++generation;
         current=next;
         if(next==null) { Trace.log("Manager stopped"); return; }
+        confirmed=matched;
         State selected=next;
-        send(selected);
-        main.postDelayed(()->send(selected),850);
+        Trace.log("Manager schedule "+selected.slot+" confirmed="+matched);
+        // Give Telecom a short head start. Keep a fallback for disabled Samsung services.
+        int[] delays=matched ? new int[]{0,650,1700,3300} : new int[]{350,1250,2600};
+        for(int delay:delays) main.postDelayed(()->send(selected,token),delay);
     }
 
-    private void send(State s) {
-        if(current!=s || !s.valid()) return;
+    private void send(State s,int token) {
+        if(token!=generation || current!=s || !s.valid()) return;
         worker.execute(()->{
-            if(current!=s || !s.valid()) return;
+            if(token!=generation || current!=s || !s.valid()) return;
             sending.set(s);
             try {
                 Trace.log("Manager execute "+s.slot);
