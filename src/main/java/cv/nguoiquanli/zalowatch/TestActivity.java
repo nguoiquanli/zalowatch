@@ -9,9 +9,10 @@ import android.widget.Toast;
 public class TestActivity extends Activity {
     private boolean debug, audio;
     private int mode=3;
+    private static final int[] MODES={3,4,0};
     private android.widget.EditText number;
     private String digits;
-    private static final String[] OPTIONS={"Kiểu Zalo (Zalo:Call)","Chỉ tên, bỏ địa chỉ","Tên và số +1 202-555-0147","Đối chiếu nguồn tên","Số đã lưu trong danh bạ","Thẻ tên trước cuộc gọi 4 giây"};
+    private static final String[] OPTIONS={"Đối chiếu nguồn tên","Số đã lưu trong danh bạ","Kiểu Zalo (không số)"};
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         debug=getIntent().getBooleanExtra("debug",WatchLink.settings(this).getBoolean("debug",false));
@@ -35,10 +36,10 @@ public class TestActivity extends Activity {
         android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,OPTIONS);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         modes.setAdapter(adapter);
-        modes.setSelection(mode);
+        modes.setSelection(mode==4?1:mode==0?2:0);
         panel.addView(modes);
         number=new android.widget.EditText(this);
-        number.setHint("Số liên hệ thử đã đồng bộ");
+        number.setHint("Số đã đồng bộ, có ảnh danh bạ");
         number.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
         number.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
         number.setText(digits);
@@ -46,17 +47,12 @@ public class TestActivity extends Activity {
         modes.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             public void onNothingSelected(android.widget.AdapterView<?> parent) {}
             public void onItemSelected(android.widget.AdapterView<?> parent,android.view.View v,int i,long id) {
-                mode=i;
+                mode=MODES[i];
                 number.setVisibility(i==4?android.view.View.VISIBLE:android.view.View.GONE);
             }
         });
         panel.addView(number);
         panel.addView(logging);
-        android.widget.CheckBox wear=new android.widget.CheckBox(this);
-        wear.setText("Gửi tên thử tới Zalo Watch trên Wear OS");
-        wear.setChecked(WatchLink.settings(this).getBoolean("wearEnabled",false));
-        wear.setOnCheckedChangeListener((v,on)->WatchLink.settings(this).edit().putBoolean("wearEnabled",on).apply());
-        panel.addView(wear);
         android.widget.TextView status=new android.widget.TextView(this);
         status.setText(WatchLink.status(this));
         panel.addView(status);
@@ -64,8 +60,8 @@ public class TestActivity extends Activity {
             .setMessage(TestService.NAME+"\nChỉ mô phỏng cuộc gọi đến, không quay số. Thử tên không dùng micro. Nếu chọn Ghi âm, khi nghe máy bạn sẽ nghe Blued 5 lần và micro sẽ ghi tối đa 30 giây vào Download/ZaloWatch, kể cả khi tắt log.")
             .setNegativeButton("Hủy",(d,i)->finish())
             .setOnCancelListener(d->finish())
-            .setNeutralButton("Thử tên",(d,i)->begin(modes.getSelectedItemPosition(),false))
-            .setPositiveButton("Ghi âm",(d,i)->begin(modes.getSelectedItemPosition(),true)).show();
+            .setNeutralButton("Thử tên",(d,i)->begin(MODES[modes.getSelectedItemPosition()],false))
+            .setPositiveButton("Ghi âm",(d,i)->begin(MODES[modes.getSelectedItemPosition()],true)).show();
     }
     private boolean waiting;
     @Override protected void onSaveInstanceState(Bundle state) {

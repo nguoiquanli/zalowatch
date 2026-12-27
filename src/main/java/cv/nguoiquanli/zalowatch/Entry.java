@@ -13,6 +13,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public final class Entry implements IXposedHookLoadPackage {
     static final String HOST="com.zing.zalo", MODULE="cv.nguoiquanli.zalowatch";
     static String status="Chưa xác định";
+    static boolean phoneReady;
     static SharedPreferences prefs;
     static String session;
     static boolean eligible(String version) {
@@ -47,7 +48,7 @@ public final class Entry implements IXposedHookLoadPackage {
         prefs=c.getSharedPreferences("cv.zalowatch",0);
         Trace.init(c,prefs.getBoolean("debug",false));
         session="Zalo "+info.versionName+" ("+info.getLongVersionCode()+") API "+Build.VERSION.SDK_INT;
-        String stamp="v1:"+info.lastUpdateTime+":"+info.getLongVersionCode()+":"+c.getPackageCodePath();
+        String stamp="v2:"+info.lastUpdateTime+":"+info.getLongVersionCode()+":"+c.getPackageCodePath();
         Properties map=new Properties();
         if(stamp.equals(prefs.getString("stamp",""))) {
             map.load(new java.io.StringReader(prefs.getString("hooks","")));
@@ -78,8 +79,12 @@ public final class Entry implements IXposedHookLoadPackage {
                 status="Đã cài hook Telecom";
             } else status="Dùng điều kiện Telecom gốc";
             observe(svc,call,cl.loadClass(map.getProperty("repo")));
+            try {
+                new ZaloNumber(cl,map);
+                phoneReady=true;
+            } catch(Throwable e) { error("Optional phone mapping",e); }
         } catch(Throwable e) { error("Telecom",e); }
-        session+=" "+status+" "+map;
+        session+=" "+status+" phoneReady="+phoneReady+" "+map;
         Trace.log(session);
         try { Profile.install(c,cl,map); } catch(Throwable e) { error("Profile",e); }
     }
@@ -96,7 +101,7 @@ public final class Entry implements IXposedHookLoadPackage {
                     if(name.equals("onCreateIncomingConnection") && p.getResult() instanceof Connection incoming
                             && p.thisObject instanceof Context context) {
                         WatchLink.observe(context,incoming);
-                        if(prefs.getBoolean("callerCard",false)) CallerCard.observe(context,incoming);
+
                     }
                     if(!Trace.active()) return;
                     String msg=type.getSimpleName()+"."+name;

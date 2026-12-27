@@ -10,12 +10,13 @@ final class Discovery {
         "telecom registration already failed (", "onIncomingCall isInNativeCall returned!",
         "tab_me_privacy", "features@tabme@fullzins@enable", "tab_me_open_item",
         "onAnswer from telecom - opening the call screen to accept", "ZaloCallAccount",
-        "SettingData(id="
+        "SettingData(id=", "Zalo:Call", "updateCalleeZaloInfo: set peerZaloId = ",
+        "\"uid\":", "\"phone\":", "\"dpn\":"
     };
     private final Map<String,Set<String>> hits = new HashMap<>();
     private final Set<String> audio = new HashSet<>(), incoming = new HashSet<>();
     private byte[] data;
-    private int strings, types, protos, methods, pos;
+    private int strings, types, protos, methods, fields, resource, pos;
     private int u16(int p) { return (data[p]&255) | ((data[p+1]&255)<<8); }
     private int i32(int p) { return u16(p) | u16(p+2)<<16; }
     private int leb() {
@@ -63,15 +64,66 @@ final class Discovery {
     private void add(String kind,String value) {
         hits.computeIfAbsent(kind,k->new HashSet<>()).add(value);
     }
+    private String field(int index) {
+        int p=fields+8*index;
+        String host=type(u16(p));
+        return host.substring(1,host.length()-1).replace('/','.')+"#"+str(i32(p+4));
+    }
+    private boolean signature(int index,String result,String... args) {
+        int proto=protos+12*u16(methods+8*index+2), list=i32(proto+8);
+        if(!type(i32(proto+4)).endsWith(result) || list==0 || i32(list)!=args.length) return false;
+        for(int i=0;i<args.length;i++) if(!type(u16(list+4+2*i)).equals(args[i])) return false;
+        return true;
+    }
+    // Optional call identity hints. Discover wire fields from their JSON keys,
+    // never infer them from the order of members in an obfuscated class.
+    private void identity(int m,int start,int end,int flags,int[] mask) {
+        boolean json=(flags&7168)==7168 && owner(m).endsWith(".ContactProfile");
+        int mark=0;
+        for(int p=start;p<end;) {
+            int op=data[p]&255;
+            if(op==0 && data[p+1]!=0) break;
+            if(json && (op==26 || op==27)) mark=mask[op==26?u16(p+2):i32(p+2)];
+            if(json && op==0x54 && mark!=0) {
+                int f=u16(p+2);
+                if(type(u16(fields+8*f+2)).equals("Ljava/lang/String;")) {
+                    if(mark==1024) add("uid",field(f));
+                    if(mark==2048) add("phone",field(f));
+                    if(mark==4096) add("display",field(f));
+                }
+                mark=0;
+            }
+            if((flags&256)!=0 && (op==0x70 || op==0x76)) {
+                int ctor=u16(p+2);
+                if(key(ctor).endsWith("#<init>") && signature(ctor,"V","Ljava/lang/String;",
+                        "Ljava/lang/String;","Landroid/net/Uri;","Z","Z")) add("request",owner(ctor));
+            }
+            if((flags&512)!=0 && op>=0x52 && op<=0x5f) {
+                int f=u16(p+2);
+                if(op==0x54 && type(u16(fields+8*f+2)).endsWith("/ContactProfile;")
+                        && field(f).startsWith(owner(m)+"#")) add("profile",field(f));
+                if(op==0x5a) add("peer",field(f));
+                if(op==0x59) add("callId",field(f));
+                add("update",key(m));
+            }
+            if((flags&8192)!=0 && (op==0x71 || op==0x77)) {
+                int target=u16(p+2);
+                if(signature(target,"/ContactProfile;","Ljava/lang/String;","Z")) add("local",key(target));
+            }
+            p+=2*width(op);
+        }
+    }
     private void inspect(int method,int code,int[] mask) {
         int start=code+16,end=start+2*i32(code+12), flags=0;
         for(int p=start;p<end;) {
             int op=data[p]&255;
             if(op==0 && data[p+1]!=0) break;
+            if(op==0x60 && resource>=0 && i32(fields+8*u16(p+2)+4)==resource) flags|=8192;
             if(op==26||op==27) flags|=mask[op==26?u16(p+2):i32(p+2)];
             p+=2*width(op);
         }
         if(flags==0) return;
+        if((flags&8960)!=0 || (flags&7168)==7168) identity(method,start,end,flags,mask);
         if((flags&4)!=0) add("list",key(method));
         if((flags&8)!=0 && owner(method).endsWith(".TabMeView")) add("layout",key(method));
         if((flags&16)!=0) add("click",key(method));
@@ -96,7 +148,9 @@ final class Discovery {
         data=bytes;
         strings=i32(60); types=i32(68); protos=i32(76); methods=i32(92);
         int[] mask=new int[i32(56)];
-        boolean relevant=false;
+        fields=i32(84);
+        resource=lookup("str_call_other_hangup_toast");
+        boolean relevant=resource>=0;
         for(int i=0;i<MARKS.length;i++) {
             int id=lookup(MARKS[i]);
             if(id>=0) { mask[id]=1<<i; relevant=true; }

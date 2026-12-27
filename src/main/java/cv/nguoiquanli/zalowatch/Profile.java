@@ -61,7 +61,7 @@ final class Profile {
                     ArrayList<Object> copy=new ArrayList<>(original);
                     copy.add(Math.min(2,copy.size()),row);
                     p.setResult(copy);
-                    Trace.log("Profile row inserted");
+
                 } catch(Throwable t) { Entry.error("row",t); }
             }
         });
@@ -86,29 +86,19 @@ final class Profile {
         LinearLayout panel=new LinearLayout(a);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.addView(debug);
-        Switch wear=new Switch(a);
-        wear.setText("Gửi tên tới Zalo Watch trên Wear OS");
-        wear.setPadding(pad,0,pad,pad/2);
-        wear.setChecked(Entry.prefs.getBoolean("wearEnabled",false));
-        wear.setOnCheckedChangeListener((v,on)->Entry.prefs.edit().putBoolean("wearEnabled",on).apply());
-        panel.addView(wear);
-        Switch card=new Switch(a);
-        card.setPadding(pad,0,pad,pad/2);
-        card.setText("Báo riêng tên người gọi Zalo");
-        card.setChecked(Entry.prefs.getBoolean("callerCard",false));
-        card.setOnCheckedChangeListener((v,on)->{
-            Entry.prefs.edit().putBoolean("callerCard",on).apply();
-            if(!on) CallerCard.clear();
-        });
-        panel.addView(card);
-        Button preview=new Button(a);
-        preview.setText("Thử thẻ tên từ Zalo");
-        preview.setOnClickListener(v->{
-            CallerCard.cancel(a,1);
-            boolean ok=CallerCard.post(a,1,"Minh Anh · Thử ZW",true);
-            Toast.makeText(a,ok?"Đã gửi thông báo thử trên điện thoại":"Kiểm tra quyền thông báo Zalo",Toast.LENGTH_SHORT).show();
-        });
-        panel.addView(preview);
+        Switch number=new Switch(a);
+        number.setText("Dùng số điện thoại từ hồ sơ Zalo");
+        number.setPadding(pad,0,pad,pad/2);
+        number.setEnabled(Entry.phoneReady);
+        number.setChecked(Entry.phoneReady && Entry.prefs.getBoolean("profileNumber",false));
+        number.setOnCheckedChangeListener((v,on)->Entry.prefs.edit().putBoolean("profileNumber",on).apply());
+        panel.addView(number);
+        TextView info=new TextView(a);
+        info.setPadding(pad,0,pad,pad/2);
+        info.setText(Entry.phoneReady?
+            "Khi khớp đúng người gọi, Android Telecom và thiết bị kết nối có thể thấy số thật. Đồng hồ có thể tra ảnh danh bạ đã đồng bộ. Nếu thiếu số, chỉ gửi tên."
+            :"Chưa nhận diện được trường số trên bản Zalo này. Vẫn có thể gửi tên.");
+        panel.addView(info);
         new AlertDialog.Builder(a).setTitle(LABEL)
             .setMessage(Entry.status+"\n"+WatchLink.status(a)+"\n"+(Trace.failed?"Lỗi ghi log":"Download/ZaloWatch")
                 +"\n\nCuộc gọi thử dùng Telecom riêng, không liên lạc với người khác.")
@@ -136,7 +126,6 @@ final class Profile {
     }
     private static void launchError(String step,Exception e) {
         Entry.error(step,e);
-        StackTraceElement[] frames=e.getStackTrace();
-        Trace.log(step+" "+e+" "+Arrays.toString(Arrays.copyOf(frames,Math.min(5,frames.length))));
+
     }
 }

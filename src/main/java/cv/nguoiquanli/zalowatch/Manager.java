@@ -30,7 +30,7 @@ final class Manager extends BroadcastReceiver {
         final String id,slot,name;
         volatile ResultReceiver receipt;
         volatile String node;
-        int attempts;
+        volatile int attempts;
         long lastRequest;
         Snapshot(Call c,String key,String phase,String label) {
             call=c; id=key; slot=phase; name=label;
@@ -43,7 +43,7 @@ final class Manager extends BroadcastReceiver {
             // Samsung selects a field using the WATCH state. During pickup, HFP
             // can still say RINGING while the phone already says ACTIVE (or vice versa).
             Intent result=new Intent(base);
-            for(String key:Delivery.LABELS) result.putExtra(key,name);
+            result.putExtra("incoming",name).putExtra("active",name).putExtra("background",name);
             return result;
         }
     }
@@ -173,7 +173,7 @@ final class Manager extends BroadcastReceiver {
     private void expire(String id) {
         Signal signal=signals.get(id);
         if(signal==null) return;
-        long remaining=signal.time+7500-SystemClock.elapsedRealtime();
+        long remaining=signal.time+(("active".equals(signal.slot)||"background".equals(signal.slot))?20500:7500)-SystemClock.elapsedRealtime();
         if(remaining>0) main.postDelayed(()->expire(id),remaining);
         else { signals.remove(id); refresh(); }
     }
@@ -211,7 +211,8 @@ final class Manager extends BroadcastReceiver {
         Bundle extras=d.getExtras();
         String id=extras==null?null:extras.getString(WatchLink.KEY);
         String name=d.getCallerDisplayName();
-        if(id==null) {
+        boolean untagged=id==null;
+        if(untagged) {
             // Some ROMs strip Connection extras. Only correlate one live, matching sender.
             for(var entry:signals.entrySet()) {
                 Signal item=entry.getValue();
@@ -223,11 +224,14 @@ final class Manager extends BroadcastReceiver {
         if(id==null) return null;
         Signal signal=signals.get(id);
         if(signal!=null && (!pkg.equals(signal.owner) || signal.slot==null || signal.slot.isEmpty())) return null;
+        if(untagged && signal!=null && name!=null && !name.isBlank() && !name.equals(signal.name)) return null;
         int presentation=d.getCallerDisplayNamePresentation();
         if(presentation==TelecomManager.PRESENTATION_RESTRICTED || presentation==TelecomManager.PRESENTATION_PAYPHONE) return null;
         if(signal!=null) name=signal.name;
         else if(presentation!=TelecomManager.PRESENTATION_ALLOWED) return null;
-        if(name==null || name.isBlank()) return null;
+        boolean tel=d.getHandle()!=null && "tel".equalsIgnoreCase(d.getHandle().getScheme());
+        name=Identity.label(name,Entry.HOST.equals(pkg),tel);
+        if(name==null) return null;
         Snapshot s=current;
         if(s==null || s.call!=call || !id.equals(s.id) || !slot.equals(s.slot) || !name.equals(s.name))
             s=new Snapshot(call,id,slot,name);
@@ -252,6 +256,7 @@ final class Manager extends BroadcastReceiver {
                 }
                 if(current!=s) return;
                 sending.set(s);
+                if(s.node!=null && !s.node.equals(node)) return;
                 dispatch.invoke(task,node,s.labels(new Intent()));
                 if(current==s) {
                     s.attempts++;

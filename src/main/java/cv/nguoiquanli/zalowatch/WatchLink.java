@@ -9,26 +9,22 @@ import java.util.*;
 final class WatchLink implements Runnable {
     static final String PACKAGE="com.samsung.wearable.watchuniteplugin";
     static final String ACTION="cv.nguoiquanli.zalowatch.CALL_STATE";
-    static final String DIRECT=ACTION+".WEAR", KEY=ACTION+".ID";
+    static final String KEY=ACTION+".ID";
     private final Handler main=new Handler(Looper.getMainLooper());
     private final String id=UUID.randomUUID().toString();
     private final Context context;
     private final SharedPreferences prefs;
     private final Connection call;
     private String lastSlot,lastName;
-    private boolean direct;
+    private boolean confirmed;
     private long next;
     private final ResultReceiver receipt=new ResultReceiver(main) {
         @Override protected void onReceiveResult(int code,Bundle data) {
             if(!id.equals(prefs.getString("session",""))) return;
             if(code==3) prefs.edit().putBoolean("asked",true).apply();
-            if(code<10) {
-                if(code<=prefs.getInt("manager",0)) return;
-                prefs.edit().putInt("manager",code).apply();
-            } else {
-                if(prefs.getInt("wear",0)==Delivery.POSTED || code==Delivery.CLEARED) return;
-                prefs.edit().putInt("wear",code).apply();
-            }
+            if(code>=2) confirmed=true;
+            if(code<=prefs.getInt("manager",0)) return;
+            prefs.edit().putInt("manager",code).apply();
             Trace.log("Delivery receipt="+code);
         }
     };
@@ -44,18 +40,9 @@ final class WatchLink implements Runnable {
             case 4 -> p.getBoolean("asked",false)?"đã gửi, đồng hồ có hỏi tên":"đã gọi hàm gửi";
             default -> "chưa có phản hồi";
         };
-        String wear=switch(p.getInt("wear",0)) {
-            case Delivery.POSTED -> "đã xác nhận thẻ tên";
-            case Delivery.RECEIVED -> "đã nhận, chưa thấy thẻ";
-            case Delivery.BLOCKED -> "thiếu quyền thông báo";
-            case Delivery.OFFLINE -> "không tìm thấy ứng dụng gần đây";
-            case Delivery.TIMEOUT -> "chưa nhận xác nhận";
-            case Delivery.STALE -> "gói cũ hoặc lệch giờ";
-            case Delivery.MULTIPLE -> "nhiều đồng hồ, bỏ qua";
-            case -1 -> "chưa có phản hồi";
-            default -> "tắt";
-        };
-        return "Lần gần nhất · Samsung "+samsung+"\nWear OS · "+wear;
+        String kind=Entry.HOST.equals(c.getPackageName())?"Zalo":"Giả lập";
+        String route=p.getBoolean("number",false)?"có số":"không số";
+        return kind+" gần nhất · "+route+"\nSamsung · "+samsung;
     }
 
     private WatchLink(Context c,Connection connection) {
@@ -63,9 +50,14 @@ final class WatchLink implements Runnable {
         prefs=settings(context);
         call=connection;
         prefs.edit().putString("session",id).putInt("manager",0).putBoolean("asked",false)
-                .putInt("wear",prefs.getBoolean("wearEnabled",false)?-1:0).apply();
+                .putBoolean("number",hasNumber()).apply();
+    }
+    private boolean hasNumber() {
+        android.net.Uri address=call.getAddress();
+        return address!=null && "tel".equalsIgnoreCase(address.getScheme());
     }
     static void observe(Context c,Connection call) {
+        if(call.getState()==Connection.STATE_DISCONNECTED) return;
         WatchLink link=new WatchLink(c,call);
         // Correlate with Call.Details without exporting the caller to extras.
         Bundle token=new Bundle();
@@ -96,21 +88,16 @@ final class WatchLink implements Runnable {
         if(slot.isEmpty() || name==null || name.isBlank()) name=null;
         long now=SystemClock.elapsedRealtime();
         boolean changed=!slot.equals(lastSlot)||!Objects.equals(name,lastName);
-        boolean enabled="incoming".equals(slot) && name!=null && prefs.getBoolean("wearEnabled",false);
-        if(changed||done||now>=next||direct!=enabled) {
+        if(changed||done||now>=next) {
+            boolean active="active".equals(slot) || "background".equals(slot);
             send(new Intent(ACTION).setPackage(PACKAGE).addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY)
                     .putExtra("slot",slot).putExtra("name",name).putExtra("done",done)
                     .putExtra("debug",Trace.active()));
-            if(enabled || direct) {
-                send(new Intent(DIRECT).setClassName(Entry.MODULE,Entry.MODULE+".WearRelay")
-                        .putExtra("issued",System.currentTimeMillis()).putExtra("name",enabled?name:null));
-            }
-            direct=enabled;
-            if(changed) Trace.log("WatchLink slot="+slot+" hasName="+(name!=null)+" direct="+direct);
-            next=now+3000;
+            if(changed) Trace.log("WatchLink slot="+slot+" hasName="+(name!=null)+" tel="+hasNumber());
+            next=now+(confirmed && active?15000:3000);
             lastSlot=slot;
             lastName=name;
         }
-        if(!done) main.postDelayed(this,300);
+        if(!done) main.postDelayed(this,confirmed && state==Connection.STATE_ACTIVE?950:300);
     }
 }

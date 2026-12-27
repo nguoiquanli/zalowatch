@@ -17,8 +17,7 @@ public final class TrialUi extends Service {
     static boolean withAudio() { return instance!=null && instance.audio; }
     static android.net.Uri address() {
         return switch(instance.mode) {
-            case 1 -> null;
-            case 2,3 -> TestService.ADDRESS;
+            case 3 -> TestService.ADDRESS;
             case 4 -> instance.localNumber;
             default -> android.net.Uri.parse("Zalo:Call");
         };
@@ -53,10 +52,7 @@ public final class TrialUi extends Service {
             if(call==null) {
                 publish(builder(this).setContentTitle("Zalo Watch")
                     .setContentText("Đang kết nối Telecom…").setOnlyAlertOnce(true).build());
-                if(mode==5) {
-                    CallerCard.post(this,2,TestService.NAME,true);
-                    timer.postDelayed(this::requestCall,4000);
-                } else requestCall();
+                requestCall();
             } else show(this,call);
         } catch(RuntimeException e) {
             report("foreground setup",e);
@@ -100,7 +96,6 @@ public final class TrialUi extends Service {
     }
     static void show(Context c,TestService.Trial call) {
         boolean active=call.getState()==android.telecom.Connection.STATE_ACTIVE;
-        if(active) CallerCard.cancel(c,2);
         String caption=active?(call.record?"Đang thử micro · Tối đa 30 giây":"Thử tên · Không ghi âm")
             :(TestService.ADDRESS.equals(call.identity)?TestService.NUMBER:"Cuộc gọi thử");
         String title=call.probe?"ZW Notice":TestService.NAME;
@@ -133,7 +128,6 @@ public final class TrialUi extends Service {
     }
     static void close(Context c) {
         expecting=false;
-        CallerCard.cancel(c,2);
         if(instance!=null) {
             instance.stopForeground(STOP_FOREGROUND_REMOVE);
             instance.stopSelf();
