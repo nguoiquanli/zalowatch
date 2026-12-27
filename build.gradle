@@ -2,6 +2,7 @@ plugins { id 'com.android.application' version '8.10.1' }
 android {
     namespace 'cv.nguoiquanli.zalowatch'
     compileSdk 36
+    sourceSets.main.java.srcDir "common"
     defaultConfig {
         applicationId 'cv.nguoiquanli.zalowatch'
         minSdk 34
@@ -14,5 +15,7 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
-dependencies { compileOnly 'de.robv.android.xposed:api:82' }
-
+dependencies {
+    compileOnly 'de.robv.android.xposed:api:82'
+    implementation 'com.google.android.gms:play-services-wearable:20.0.1'
+}

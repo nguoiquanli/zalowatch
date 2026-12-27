@@ -9,35 +9,43 @@ import java.util.*;
 import java.util.concurrent.*;
 import de.robv.android.xposed.*;
 
+/** All call mutations run on the main looper. Workers only consume immutable snapshots. */
 final class Manager extends BroadcastReceiver {
     private static final String ROOT="com.samsung.android.companionapps.";
     private static final String TASK=ROOT+"incallui.primarycallerinfo.PrimaryCallerInfoDataTask";
     private static final String SERVICE=ROOT+"callservice.call.CallServiceInCallServiceImpl";
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private final Map<String,State> sessions=new HashMap<>();
+    private final Map<String,Signal> signals=new HashMap<>();
     private final Set<Call> calls=new HashSet<>();
     private final Context context;
     private final Constructor<?> constructor;
-    private final Method execute;
-    private volatile State current;
-    private volatile boolean confirmed;
-    private boolean serviceHook;
-    private long lastRequest;
-    private volatile int generation;
-    private final ThreadLocal<State> sending=new ThreadLocal<>();
+    private final Method nodes,dispatch;
+    private volatile Snapshot current;
+    private final ThreadLocal<Snapshot> sending=new ThreadLocal<>();
     private static Manager instance;
-
-    private static final class State {
-        final String owner,slot,name;
-        volatile long expires;
-        State(String owner,String slot,String name,long time) {
-            this.owner=owner;
-            this.slot=slot;
-            this.name=name;
-            expires=time+7000;
+    private record Signal(String owner,String name,String slot,long time,boolean debug,ResultReceiver receipt) {}
+    private static final class Snapshot {
+        final Call call;
+        final String id,slot,name;
+        volatile ResultReceiver receipt;
+        volatile String node;
+        int attempts;
+        long lastRequest;
+        Snapshot(Call c,String key,String phase,String label) {
+            call=c; id=key; slot=phase; name=label;
         }
-        boolean valid() { return SystemClock.elapsedRealtime()<expires; }
+        void report(int code) {
+            ResultReceiver r=receipt;
+            if(r!=null) r.send(code,null);
+        }
+        Intent labels(Intent base) {
+            // Samsung selects a field using the WATCH state. During pickup, HFP
+            // can still say RINGING while the phone already says ACTIVE (or vice versa).
+            Intent result=new Intent(base);
+            for(String key:Delivery.LABELS) result.putExtra(key,name);
+            return result;
+        }
     }
 
     static void install() {
@@ -51,6 +59,19 @@ final class Manager extends BroadcastReceiver {
         });
     }
 
+    private final Call.Callback changes=new Call.Callback() {
+        @Override public void onStateChanged(Call call,int state) { refresh(); }
+        @Override public void onDetailsChanged(Call call,Call.Details details) { refresh(); }
+        @Override public void onCallDestroyed(Call call) { remove(call); }
+    };
+
+    private void remove(Call call) {
+        if(!calls.remove(call)) return;
+        call.unregisterCallback(changes);
+        if(current!=null && current.call==call) signals.remove(current.id);
+        refresh();
+    }
+
     private Manager(Context c) throws Exception {
         context=c;
         Trace.init(c,false);
@@ -58,74 +79,73 @@ final class Manager extends BroadcastReceiver {
         Class<?> task=cl.loadClass(TASK);
         constructor=task.getDeclaredConstructor(Context.class);
         constructor.setAccessible(true);
-        execute=task.getDeclaredMethod("execute",Intent.class);
-        execute.setAccessible(true);
-        // Samsung may block looking up nodes. Validate again at the final per-node send.
-        XposedHelpers.findAndHookMethod(task,"sendPrimaryCallerNameResMessage",String.class,Intent.class,new XC_MethodHook(){
+        nodes=task.getDeclaredMethod("getNodes");
+        nodes.setAccessible(true);
+        dispatch=task.getDeclaredMethod("sendPrimaryCallerNameResMessage",String.class,Intent.class);
+        dispatch.setAccessible(true);
+        XposedBridge.hookMethod(dispatch,new XC_MethodHook(){
             protected void beforeHookedMethod(MethodHookParam p) {
-                State s=current;
-                State pending=sending.get();
+                Snapshot s=current, pending=sending.get();
                 if(pending!=null) {
-                    if(pending!=s || !pending.valid()) p.setResult(null);
-                    else Trace.log("Manager dispatch slot="+s.slot);
-                } else if(confirmed && s!=null && s.valid() && p.args[1] instanceof Intent original
-                        && !original.getBooleanExtra("isEmergencyCall",false)
-                        && !original.getBooleanExtra("isSpamOrRiskCall",false)
-                        && !s.name.equals(original.getStringExtra(s.slot))) {
-                    p.args[1]=new Intent(original).putExtra(s.slot,s.name);
-                    Trace.log("Manager updated Samsung label "+s.slot);
+                    if(pending!=s || (s.node!=null && !s.node.equals(p.args[0]))) p.setResult(null);
+                    return;
                 }
+                if(s==null || !(p.args[1] instanceof Intent original)
+                        || (s.node!=null && !s.node.equals(p.args[0]))
+                        || original.getBooleanExtra("isEmergencyCall",false)
+                        || original.getBooleanExtra("isSpamOrRiskCall",false)) return;
+                p.args[1]=s.labels(original);
+                Trace.log("Manager merged Samsung reply "+s.slot);
             }
         });
-        try {
-            Class<?> service=cl.loadClass(SERVICE);
-            for(String method:new String[]{"onCallRemoved","onCallAdded"}) {
-                XposedHelpers.findAndHookMethod(service,method,Call.class,new XC_MethodHook(){
-                    protected void beforeHookedMethod(MethodHookParam p) {
-                        Call call=(Call)p.args[0];
-                        if(method.equals("onCallAdded")) calls.add(call);
-                        else {
-                            calls.remove(call);
-                            String owner=owner(call);
-                            sessions.values().removeIf(s->s.owner.equals(owner));
-                        }
-                        refresh();
-                    }
-                });
+        Class<?> service=cl.loadClass(SERVICE);
+        XposedHelpers.findAndHookMethod(service,"onCallRemoved",Call.class,new XC_MethodHook(){
+            protected void beforeHookedMethod(MethodHookParam p) { remove((Call)p.args[0]); }
+        });
+        XposedHelpers.findAndHookMethod(service,"onCallAdded",Call.class,new XC_MethodHook(){
+            protected void beforeHookedMethod(MethodHookParam p) {
+                Call call=(Call)p.args[0];
+                if(calls.add(call)) call.registerCallback(changes,main);
+                refresh();
             }
-            serviceHook=true;
-        } catch(Throwable e) { Entry.error("Manager service",e); }
+        });
         try {
             Class<?> listener=cl.loadClass(ROOT+"incallui.InCallUiWearableListenerService");
             XposedBridge.hookAllMethods(listener,"onMessageReceived",new XC_MethodHook(){
                 protected void afterHookedMethod(MethodHookParam p) {
-                    State snapshot=current;
-                    if(snapshot==null || p.args.length!=1) return;
+                    if(p.args.length!=1) return;
                     try {
-                        Object path=XposedHelpers.callMethod(p.args[0],"getPath");
-                        if(!"/w_apps_incallui/primary_caller_info".equals(path)) return;
-                        main.post(()->{
-                            long now=SystemClock.elapsedRealtime();
-                            if(current!=snapshot || !snapshot.valid() || now-lastRequest<500) return;
-                            lastRequest=now;
-                            Trace.log("Manager watch request "+snapshot.slot);
-                            send(snapshot,generation);
-                        });
+                        Object event=p.args[0];
+                        if(!"/w_apps_incallui/primary_caller_info".equals(XposedHelpers.callMethod(event,"getPath"))) return;
+                        String source=(String)XposedHelpers.callMethod(event,"getSourceNodeId");
+                        main.post(()->requested(source));
                     } catch(Throwable e) { Entry.error("Manager request",e); }
                 }
             });
         } catch(Throwable e) { Entry.error("Manager listener",e); }
+        for(int n=0;n<=1;n++) {
+            String result=n==0?"accepted":"failed";
+            XposedBridge.hookAllMethods(task,"lambda$sendPrimaryCallerNameResMessage$"+n,new XC_MethodHook(){
+                protected void afterHookedMethod(MethodHookParam p) {
+                    // Samsung's static callbacks carry no session ID. Never treat as a watch receipt.
+                    if(current!=null) Trace.log("Samsung transport callback="+result);
+                }
+            });
+        }
         c.registerReceiver(this,new IntentFilter(WatchLink.ACTION),Context.RECEIVER_EXPORTED);
-        XposedBridge.log("ZaloWatch Manager ready service="+serviceHook);
+        XposedBridge.log("ZaloWatch Manager ready");
     }
 
-    private static String owner(Call call) {
-        Call.Details details=call.getDetails();
-        PhoneAccountHandle account=details.getAccountHandle();
-        if(account==null || details.getCallDirection()!=Call.Details.DIRECTION_INCOMING) return "";
-        String pkg=account.getComponentName().getPackageName();
-        if(Entry.MODULE.equals(pkg) && !"WatchTest".equals(account.getId())) return "";
-        return pkg;
+    private void requested(String source) {
+        Snapshot s=current;
+        if(s==null || source==null || source.isBlank()) return;
+        long now=SystemClock.elapsedRealtime();
+        if(source.equals(s.node) && now-s.lastRequest<120) return;
+        s.lastRequest=now;
+        s.node=source;
+        Trace.log("Manager watch request "+s.slot);
+        s.report(3);
+        send(s);
     }
 
     @Override public void onReceive(Context c,Intent i) {
@@ -133,56 +153,113 @@ final class Manager extends BroadcastReceiver {
         if(!Entry.HOST.equals(pkg) && !Entry.MODULE.equals(pkg)) return;
         long time=i.getLongExtra("time",-1);
         long age=SystemClock.elapsedRealtime()-time;
-        if(age<0 || age>5000) return;
-        Trace.set(i.getBooleanExtra("debug",false));
-        String key=pkg+i.getStringExtra("id");
-        String slot=i.getStringExtra("slot"),name=i.getStringExtra("name");
-        State old=sessions.get(key);
-        if(i.getBooleanExtra("done",false)) sessions.remove(key);
-        else if(old!=null && old.slot.equals(slot) && Objects.equals(old.name,name)) {
-            old.expires=time+7000;
-        } else {
-            if(!"incoming".equals(slot) && !"active".equals(slot) && !"background".equals(slot)) name=null;
-            sessions.put(key,new State(pkg,slot,name,time));
-            Trace.log("Manager source="+pkg+" slot="+slot+" hasName="+(name!=null)
-                    +" service="+serviceHook+" calls="+calls.size());
-        }
+        String id=i.getStringExtra("id");
+        if(age<0 || age>5000 || id==null) return;
+        Signal old=signals.get(id);
+        if(old!=null && time<old.time) return;
+        boolean done=i.getBooleanExtra("done",false);
+        ResultReceiver receipt=i.getParcelableExtra("receipt",ResultReceiver.class);
+        boolean debug=i.getBooleanExtra("debug",false);
+        Trace.set(debug);
+        if(!done && receipt!=null) receipt.send(1,null);
+        String name=done?null:i.getStringExtra("name");
+        signals.put(id,new Signal(pkg,name,done?"":i.getStringExtra("slot"),time,debug,receipt));
+        if(old==null || !Objects.equals(old.slot,i.getStringExtra("slot")))
+            Trace.log("Manager source="+pkg+" hasName="+(name!=null)+" calls="+calls.size());
         refresh();
-        main.postDelayed(this::refresh,7100);
+        if(old==null) main.postDelayed(()->expire(id),7500);
+    }
+
+    private void expire(String id) {
+        Signal signal=signals.get(id);
+        if(signal==null) return;
+        long remaining=signal.time+7500-SystemClock.elapsedRealtime();
+        if(remaining>0) main.postDelayed(()->expire(id),remaining);
+        else { signals.remove(id); refresh(); }
     }
 
     private void refresh() {
-        sessions.values().removeIf(s->!s.valid());
-        State next=sessions.size()==1?sessions.values().iterator().next():null;
-        if(next!=null && (next.name==null || calls.size()>1 ||
-                (!calls.isEmpty() && !next.owner.equals(owner(calls.iterator().next()))))) next=null;
-        boolean matched=next!=null && calls.size()==1;
-        // The sender often beats onCallAdded. Confirmation is a new delivery event
-        // even if the State object and the displayed name are unchanged.
-        if(current==next && confirmed==matched) return;
-        confirmed=false;
-        int token=++generation;
+        Snapshot next=select();
+        if(next==current) return;
         current=next;
-        if(next==null) { Trace.log("Manager stopped"); return; }
-        confirmed=matched;
-        State selected=next;
-        Trace.log("Manager schedule "+selected.slot+" confirmed="+matched);
-        // Give Telecom a short head start. Keep a fallback for disabled Samsung services.
-        int[] delays=matched ? new int[]{0,650,1700,3300} : new int[]{350,1250,2600};
-        for(int delay:delays) main.postDelayed(()->send(selected,token),delay);
+        if(next==null) { Trace.log("Manager stopped or ambiguous"); return; }
+        Trace.log("Manager confirmed via Telecom "+next.slot);
+        next.report(2);
+        send(next);
+        // A request clears the watch cache. Cover initial listener startup only.
+        for(int delay:new int[]{750,2200}) main.postDelayed(()->{
+            if(current==next && next.node==null) send(next);
+        },delay);
     }
 
-    private void send(State s,int token) {
-        if(token!=generation || current!=s || !s.valid()) return;
+    private Snapshot select() {
+        if(calls.size()!=1) return null;
+        Call call=calls.iterator().next();
+        Call.Details d=call.getDetails();
+        if(d==null || d.getCallDirection()!=Call.Details.DIRECTION_INCOMING) return null;
+        PhoneAccountHandle h=d.getAccountHandle();
+        if(h==null) return null;
+        String pkg=h.getComponentName().getPackageName();
+        if(!Entry.HOST.equals(pkg) && !(Entry.MODULE.equals(pkg) && "WatchTest".equals(h.getId()))) return null;
+        String slot=switch(d.getState()) {
+            case Call.STATE_RINGING -> "incoming";
+            case Call.STATE_ACTIVE -> "active";
+            case Call.STATE_HOLDING -> "background";
+            default -> null;
+        };
+        if(slot==null) return null;
+        Bundle extras=d.getExtras();
+        String id=extras==null?null:extras.getString(WatchLink.KEY);
+        String name=d.getCallerDisplayName();
+        if(id==null) {
+            // Some ROMs strip Connection extras. Only correlate one live, matching sender.
+            for(var entry:signals.entrySet()) {
+                Signal item=entry.getValue();
+                if(!pkg.equals(item.owner) || item.slot==null || item.slot.isEmpty()) continue;
+                if(id!=null) return null;
+                id=entry.getKey();
+            }
+        }
+        if(id==null) return null;
+        Signal signal=signals.get(id);
+        if(signal!=null && (!pkg.equals(signal.owner) || signal.slot==null || signal.slot.isEmpty())) return null;
+        int presentation=d.getCallerDisplayNamePresentation();
+        if(presentation==TelecomManager.PRESENTATION_RESTRICTED || presentation==TelecomManager.PRESENTATION_PAYPHONE) return null;
+        if(signal!=null) name=signal.name;
+        else if(presentation!=TelecomManager.PRESENTATION_ALLOWED) return null;
+        if(name==null || name.isBlank()) return null;
+        Snapshot s=current;
+        if(s==null || s.call!=call || !id.equals(s.id) || !slot.equals(s.slot) || !name.equals(s.name))
+            s=new Snapshot(call,id,slot,name);
+        if(signal!=null) {
+            Trace.set(signal.debug);
+            if(s.receipt==null && signal.receipt!=null) signal.receipt.send(s.attempts>0?4:2,null);
+            s.receipt=signal.receipt;
+        }
+        return s;
+    }
+
+    private void send(Snapshot s) {
         worker.execute(()->{
-            if(token!=generation || current!=s || !s.valid()) return;
-            sending.set(s);
+            if(current!=s) return;
             try {
-                Trace.log("Manager execute "+s.slot);
-                execute.invoke(constructor.newInstance(context),new Intent().putExtra(s.slot,s.name));
-            } catch(Throwable e) {
-                Entry.error("Manager send",e.getCause()==null?e:e.getCause());
-            } finally { sending.remove(); }
+                Object task=constructor.newInstance(context);
+                String node=s.node;
+                if(node==null) {
+                    Collection<?> peers=(Collection<?>)nodes.invoke(task);
+                    if(peers.size()!=1) { Trace.log("Manager peers="+peers.size()+" waiting for request"); return; }
+                    node=(String)peers.iterator().next();
+                }
+                if(current!=s) return;
+                sending.set(s);
+                dispatch.invoke(task,node,s.labels(new Intent()));
+                if(current==s) {
+                    s.attempts++;
+                    Trace.log("Manager dispatch "+s.slot+" requested="+(s.node!=null));
+                    s.report(4);
+                }
+            } catch(Throwable e) { Entry.error("Manager send",e.getCause()==null?e:e.getCause()); }
+            finally { sending.remove(); }
         });
     }
 }

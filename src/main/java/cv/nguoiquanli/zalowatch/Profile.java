@@ -86,6 +86,12 @@ final class Profile {
         LinearLayout panel=new LinearLayout(a);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.addView(debug);
+        Switch wear=new Switch(a);
+        wear.setText("Gửi tên tới Zalo Watch trên Wear OS");
+        wear.setPadding(pad,0,pad,pad/2);
+        wear.setChecked(Entry.prefs.getBoolean("wearEnabled",false));
+        wear.setOnCheckedChangeListener((v,on)->Entry.prefs.edit().putBoolean("wearEnabled",on).apply());
+        panel.addView(wear);
         Switch card=new Switch(a);
         card.setPadding(pad,0,pad,pad/2);
         card.setText("Báo riêng tên người gọi Zalo");
@@ -104,7 +110,7 @@ final class Profile {
         });
         panel.addView(preview);
         new AlertDialog.Builder(a).setTitle(LABEL)
-            .setMessage(Entry.status+"\n"+(Trace.failed?"Lỗi ghi log":"Download/ZaloWatch")
+            .setMessage(Entry.status+"\n"+WatchLink.status(a)+"\n"+(Trace.failed?"Lỗi ghi log":"Download/ZaloWatch")
                 +"\n\nCuộc gọi thử dùng Telecom riêng, không liên lạc với người khác.")
             .setView(panel).setNegativeButton("Đóng",null)
             .setPositiveButton("Giả lập cuộc gọi",(d,i)->{

@@ -11,10 +11,19 @@ LSPosed module for Zalo calls through Android Telecom. Package `cv.nguoiquanli.z
 
 ## Verification
 
-The phone sends the allowed incoming caller name and state to the scoped Samsung plugin. The plugin uses Samsung’s primary caller info channel to the paired watch. No contact writes or watch APK required. This integration depends on Samsung internal methods. Tested signatures were inspected in Watch8 Manager 2.2.17.26120151. Verify on hardware with debug enabled. Look for WatchLink, Manager source, then Manager dispatch in separate logs. Dispatch does not confirm watch rendering. Concurrent calls can only be detected when visible to the plugin or the module.
+The regular phone APK keeps the Samsung call screen, audio and controls. Watch8 Manager receives the session ID from Telecom and observes call details. For a single matching incoming Zalo or test call it supplies the allowed name for ringing, active and held states. Samsung chooses its own field from the local watch state and can discard cached labels when it requests a new one. The module replies to the requesting node and merges matching Samsung replies. It leaves other calls alone. Internal signatures were inspected in Watch8 Manager 2.2.17.26120151 and SamsungInCallUI on Watch8. Samsung may change them. Phone dispatch and Samsung transport callbacks cannot confirm screen contents.
+
+### Optional Wear OS name card
+
+1. Keep **ZaloWatch.apk** on the phone. Install **ZaloWatch-Wear.apk** from the same release on the watch only, e.g. `adb -s WATCH_IP:PORT install -r ZaloWatch-Wear.apk` after ADB pairing. No root or LSPosed on the watch.
+2. Open Zalo Watch once on both devices. Grant notification permission on the watch. Keep automatic time enabled and the watch nearby. The companion needs Google Play services and exactly one nearby watch advertising the app capability.
+3. Enable **Gửi tên thử tới Zalo Watch trên Wear OS** in the phone simulator. For actual calls, separately enable **Gửi tên tới Zalo Watch trên Wear OS** in Zalo → Cá nhân → Zalo Watch. Both are off by default.
+4. Run **Thử tên** with logging off. During ringing, check the dedicated watch notification or open Zalo Watch on the watch. Reopen the phone simulator after the test to see the last result. For real calls, reopen the panel in Zalo. The status is available without logging.
+
+The optional card is independent of Samsung's call screen. It can be covered by that screen or by Do Not Disturb. The watch reports whether its notification with the expected title was active. This does not confirm human visibility. The name travels via the phone module to the matching signed Wear OS app during ringing only. No phone number, contacts or recording are sent. Notification access and history settings may expose names. A clear message follows pickup or dismissal, and the card expires if updates stop. Status stores no caller name. Avoid enabling the separate mirrored Zalo notification at the same time if you see duplicates.
 
 - Select **Giả lập cuộc gọi** or open the **Zalo Watch** launcher icon, confirm and allow notifications. Choose the Zalo-style address, no address, or the original test number. Select **Thử tên** for a silent identity test without microphone permission. Check whether the watch shows Minh Anh · Thử ZW, the address, or a placeholder. The MA avatar is supplied in the notification only. The test account is always Zalo Watch.
-- For audio testing, select **Ghi âm** and allow microphone access. The phone rings for up to 45 seconds. After answering, the simulator plays Blued five times and records microphone input until hangup or 30 seconds. Speak after the fifth tone. Check Download/ZaloWatch/Reply-*.m4a locally. Recording is independent of debug logging. No network calls or recording of real Zalo calls. Debug logs include device names and route types.
+- For audio testing, select **Ghi âm** and allow microphone access. The phone rings for up to 45 seconds. After answering, the simulator plays Blued five times and records microphone input until hangup or 30 seconds. Speak after the fifth tone. Check Download/ZaloWatch/Reply-*.m4a locally. Recording is independent of debug logging. No recording of real Zalo calls. Debug logs include device names and route types.
 - Verify real Zalo calls separately with the phone locked and unlocked. Check the watch controls, two-way audio, remote hangup and Bluetooth routing. A mirrored notification alone does not prove native call integration.
 
 ### Separate caller notification
@@ -45,4 +54,4 @@ Source changes on main publish signed prereleases. The first version is 1.0.0. A
 
 Use [Run workflow](https://github.com/nguoiquanli/zalowatch/actions/workflows/build.yml) on main to specify an unused version, choose prerelease or stable, and optionally supply custom notes. A blank version uses automatic numbering. For a stable release after a preview, use a higher version or use a suffixed preview version such as 1.1.0-rc.1 first.
 
-Set repository secrets KEYSTORE_B64 (base64 of the signing keystore), KEYSTORE_ALIAS and KEYSTORE_PASSWORD (same password for store and key). The workflow verifies the signature before uploading the APK directly to Releases.
+Set repository secrets KEYSTORE_B64 (base64 of the signing keystore), KEYSTORE_ALIAS and KEYSTORE_PASSWORD (same password for store and key). The workflow verifies the signature before uploading both APKs directly to Releases.

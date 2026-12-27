@@ -8,17 +8,17 @@ import android.widget.Toast;
 
 public class TestActivity extends Activity {
     private boolean debug, audio;
-    private int mode=5;
+    private int mode=3;
     private android.widget.EditText number;
     private String digits;
     private static final String[] OPTIONS={"Kiểu Zalo (Zalo:Call)","Chỉ tên, bỏ địa chỉ","Tên và số +1 202-555-0147","Đối chiếu nguồn tên","Số đã lưu trong danh bạ","Thẻ tên trước cuộc gọi 4 giây"};
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        debug=getIntent().getBooleanExtra("debug",true);
+        debug=getIntent().getBooleanExtra("debug",WatchLink.settings(this).getBoolean("debug",false));
         android.widget.CheckBox logging=new android.widget.CheckBox(this);
         logging.setText("Ghi log cuộc gọi thử vào Download/ZaloWatch");
         logging.setChecked(debug);
-        logging.setOnCheckedChangeListener((button,on)->debug=on);
+        logging.setOnCheckedChangeListener((button,on)->{debug=on; WatchLink.settings(this).edit().putBoolean("debug",on).apply();});
         if(b!=null) {
             audio=b.getBoolean("audio");
             mode=b.getInt("mode",3);
@@ -52,6 +52,14 @@ public class TestActivity extends Activity {
         });
         panel.addView(number);
         panel.addView(logging);
+        android.widget.CheckBox wear=new android.widget.CheckBox(this);
+        wear.setText("Gửi tên thử tới Zalo Watch trên Wear OS");
+        wear.setChecked(WatchLink.settings(this).getBoolean("wearEnabled",false));
+        wear.setOnCheckedChangeListener((v,on)->WatchLink.settings(this).edit().putBoolean("wearEnabled",on).apply());
+        panel.addView(wear);
+        android.widget.TextView status=new android.widget.TextView(this);
+        status.setText(WatchLink.status(this));
+        panel.addView(status);
         new AlertDialog.Builder(this).setTitle("Zalo Watch").setView(panel)
             .setMessage(TestService.NAME+"\nChỉ mô phỏng cuộc gọi đến, không quay số. Thử tên không dùng micro. Nếu chọn Ghi âm, khi nghe máy bạn sẽ nghe Blued 5 lần và micro sẽ ghi tối đa 30 giây vào Download/ZaloWatch, kể cả khi tắt log.")
             .setNegativeButton("Hủy",(d,i)->finish())
