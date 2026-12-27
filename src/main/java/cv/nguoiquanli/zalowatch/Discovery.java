@@ -8,11 +8,12 @@ import java.util.zip.*;
 final class Discovery {
     private static final String[] MARKS = {
         "telecom registration already failed (", "onIncomingCall isInNativeCall returned!",
-        "tab_me_privacy", "features@tabme@fullzins@enable", "tab_me_open_item",
         "onAnswer from telecom - opening the call screen to accept", "ZaloCallAccount",
-        "SettingData(id=", "Zalo:Call", "updateCalleeZaloInfo: set peerZaloId = ",
-        "\"uid\":", "\"phone\":", "\"dpn\":"
+        "Zalo:Call", "updateCalleeZaloInfo: set peerZaloId = ",
+        "\"uid\":", "\"phone\":", "\"dpn\":", "sourceType", "contactProfile", "callType", "subType"
     };
+    private static final int CONNECTION=4, REPO=8, REQUEST=16, UPDATE=32, UID=64,
+            PHONE=128, NAME=256, LOCAL=8192, CALLBACK=512|1024|2048|4096, PROFILE=UID|PHONE|NAME;
     private final Map<String,Set<String>> hits = new HashMap<>();
     private final Set<String> audio = new HashSet<>(), incoming = new HashSet<>();
     private byte[] data;
@@ -78,7 +79,7 @@ final class Discovery {
     // Optional call identity hints. Discover wire fields from their JSON keys,
     // never infer them from the order of members in an obfuscated class.
     private void identity(int m,int start,int end,int flags,int[] mask) {
-        boolean json=(flags&7168)==7168 && owner(m).endsWith(".ContactProfile");
+        boolean json=(flags&PROFILE)==PROFILE && owner(m).endsWith(".ContactProfile");
         int mark=0;
         for(int p=start;p<end;) {
             int op=data[p]&255;
@@ -87,18 +88,18 @@ final class Discovery {
             if(json && op==0x54 && mark!=0) {
                 int f=u16(p+2);
                 if(type(u16(fields+8*f+2)).equals("Ljava/lang/String;")) {
-                    if(mark==1024) add("uid",field(f));
-                    if(mark==2048) add("phone",field(f));
-                    if(mark==4096) add("display",field(f));
+                    if(mark==UID) add("uid",field(f));
+                    if(mark==PHONE) add("phone",field(f));
+                    if(mark==NAME) add("display",field(f));
                 }
                 mark=0;
             }
-            if((flags&256)!=0 && (op==0x70 || op==0x76)) {
+            if((flags&REQUEST)!=0 && (op==0x70 || op==0x76)) {
                 int ctor=u16(p+2);
                 if(key(ctor).endsWith("#<init>") && signature(ctor,"V","Ljava/lang/String;",
                         "Ljava/lang/String;","Landroid/net/Uri;","Z","Z")) add("request",owner(ctor));
             }
-            if((flags&512)!=0 && op>=0x52 && op<=0x5f) {
+            if((flags&UPDATE)!=0 && op>=0x52 && op<=0x5f) {
                 int f=u16(p+2);
                 if(op==0x54 && type(u16(fields+8*f+2)).endsWith("/ContactProfile;")
                         && field(f).startsWith(owner(m)+"#")) add("profile",field(f));
@@ -106,7 +107,7 @@ final class Discovery {
                 if(op==0x59) add("callId",field(f));
                 add("update",key(m));
             }
-            if((flags&8192)!=0 && (op==0x71 || op==0x77)) {
+            if((flags&LOCAL)!=0 && (op==0x71 || op==0x77)) {
                 int target=u16(p+2);
                 if(signature(target,"/ContactProfile;","Ljava/lang/String;","Z")) add("local",key(target));
             }
@@ -118,18 +119,30 @@ final class Discovery {
         for(int p=start;p<end;) {
             int op=data[p]&255;
             if(op==0 && data[p+1]!=0) break;
-            if(op==0x60 && resource>=0 && i32(fields+8*u16(p+2)+4)==resource) flags|=8192;
+            if(op==0x60 && resource>=0 && i32(fields+8*u16(p+2)+4)==resource) flags|=LOCAL;
             if(op==26||op==27) flags|=mask[op==26?u16(p+2):i32(p+2)];
             p+=2*width(op);
         }
         if(flags==0) return;
-        if((flags&8960)!=0 || (flags&7168)==7168) identity(method,start,end,flags,mask);
-        if((flags&4)!=0) add("list",key(method));
-        if((flags&8)!=0 && owner(method).endsWith(".TabMeView")) add("layout",key(method));
-        if((flags&16)!=0) add("click",key(method));
-        if((flags&32)!=0) add("connection",owner(method));
-        if((flags&64)!=0) add("repo",owner(method));
-        if((flags&128)!=0) add("item",owner(method));
+        if((flags&(REQUEST|UPDATE|LOCAL))!=0 || (flags&PROFILE)==PROFILE) identity(method,start,end,flags,mask);
+        if((flags&CALLBACK)==CALLBACK && owner(method).equals("com.zing.zalo.ui.IntentHandlerActivity")
+                && signature(method,"V","Landroid/content/Intent;")) {
+            for(int p=start;p<end;) {
+                int op=data[p]&255;
+                if(op==0 && data[p+1]!=0) break;
+                if(op==0x62) {
+                    int f=u16(p+2);
+                    if(type(u16(fields+8*f)).equals("Lcom/zing/zalocore/CoreUtility;")
+                            && type(u16(fields+8*f+2)).equals("Ljava/lang/String;")) {
+                        add("login",field(f));
+                        add("callback",key(method));
+                    }
+                }
+                p+=2*width(op);
+            }
+        }
+        if((flags&CONNECTION)!=0) add("connection",owner(method));
+        if((flags&REPO)!=0) add("repo",owner(method));
         if((flags&3)==0) return;
         for(int p=start;p<end;) {
             int op=data[p]&255;

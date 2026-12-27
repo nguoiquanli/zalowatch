@@ -1,1 +1,7 @@
-<resources><string-array name="scope"><item>com.zing.zalo</item><item>com.samsung.wearable.watchuniteplugin</item></string-array></resources>
+<resources>
+    <string-array name="scope">
+        <item>com.zing.zalo</item>
+        <item>com.samsung.wearable.watchuniteplugin</item>
+        <item>com.samsung.android.dialer</item>
+    </string-array>
+</resources>

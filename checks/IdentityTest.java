@@ -23,6 +23,31 @@ public class IdentityTest {
         check("An".equals(Identity.label("An",true,true)));
         check("An".equals(Identity.label("An",false,false)));
         check("An · Zalo".equals(Identity.label("An",true,false)));
+        String service="com.zing.zalo/"+HistoryKey.SERVICE;
+        check(HistoryKey.owner(service));
+        check(HistoryKey.owner("com.zing.zalo/.comm.telecom.data.connection.CallConnectionService"));
+        check(!HistoryKey.owner("com.android.phone/com.android.services.telephony.TelephonyConnectionService"));
+        check(!HistoryKey.owner(null) && !HistoryKey.owner(service+"2"));
+        for(int tag:new int[]{10,11,12,13,14,15,16,99}) check(HistoryKey.voiceAction(tag));
+        for(int tag:new int[]{0,9,17,20,30,40,50,72,81,92}) check(!HistoryKey.voiceAction(tag));
+        check(HistoryKey.incoming(1) && HistoryKey.incoming(3) && HistoryKey.incoming(5));
+        check(!HistoryKey.incoming(2) && !HistoryKey.incoming(4) && !HistoryKey.incoming(6));
+        String a=HistoryKey.alias("01234567-89ab-4cde-8123-456789abcdef");
+        String b=HistoryKey.alias("abcdef01-89ab-4cde-8123-456789abcdef");
+        check(HistoryKey.isAlias(a) && !a.equals(b) && !a.matches(".*[0-9].*"));
+        check(!HistoryKey.isAlias("+84912345678") && !HistoryKey.isAlias(null));
+        check(!HistoryKey.isAlias(a.substring(1)) && !HistoryKey.isAlias(a+"X"));
+        String first="100/200/"+a;
+        check(HistoryKey.validBinding(first,"100",null));
+        check(HistoryKey.validBinding(first,"100",a));
+        check(!HistoryKey.validBinding(first,"100",b));
+        check(!HistoryKey.validBinding(first,"300",a));
+        check(!HistoryKey.validBinding("100/100/"+a,"100",a));
+        check(!HistoryKey.validBinding("!","100",null));
+        check(!HistoryKey.validBinding(null,"100",null));
+        check(HistoryKey.timely(1,HistoryKey.AGE+1));
+        check(!HistoryKey.timely(1,HistoryKey.AGE+2));
+        check(!HistoryKey.timely(0,1) && !HistoryKey.timely(2,1));
         System.out.println("Identity checks passed");
     }
 }

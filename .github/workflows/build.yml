@@ -66,10 +66,10 @@ jobs:
               printf '%s\n' "$NOTES"
             elif [[ -z "$previous" ]]; then
               echo '- Enable Android Telecom for Zalo 26.11.01+ on Android 14–16 using dynamic hook discovery.'
-              echo '- Add Zalo Watch settings in the Personal tab, optional Download/ZaloWatch logs and a local Telecom test call.'
+              echo '- Bridge verified Zalo callers to Samsung Recents without a module UI.'
               echo '- Sign the APK with the project keystore. Uninstall earlier debug builds of the module before installing this release.'
             else
-              git log --no-merges --format='- %s' "$previous..HEAD" -- src checks '*.gradle*' gradle gradle.properties '*.pro' > changes.txt
+              git log --no-merges --format='- %s%n%b' "$previous..HEAD" -- src checks '*.gradle*' gradle gradle.properties '*.pro' > changes.txt
               if [[ -s changes.txt ]]; then cat changes.txt; else echo '- Rebuild from the current source.'; fi
             fi
           } > notes.md
@@ -82,7 +82,7 @@ jobs:
           gradle-version: '8.11.1'
       - name: Verify caller identity
         run: |
-          javac -d "$RUNNER_TEMP" src/main/java/cv/nguoiquanli/zalowatch/Identity.java checks/IdentityTest.java
+          javac -d "$RUNNER_TEMP" src/main/java/cv/nguoiquanli/zalowatch/{Identity,HistoryKey}.java checks/IdentityTest.java
           java -cp "$RUNNER_TEMP" cv.nguoiquanli.zalowatch.IdentityTest
       - name: Build unsigned release APK
         run: gradle :assembleRelease -PzwVersion="$VERSION" --no-daemon
@@ -106,7 +106,14 @@ jobs:
           "$signer" verify --verbose ZaloWatch.apk
           "${signer%/*}/aapt" dump badging ZaloWatch.apk > "$RUNNER_TEMP/badging"
           grep -F "package: name='cv.nguoiquanli.zalowatch' versionCode='2147483647'" "$RUNNER_TEMP/badging"
-          grep -F "launchable-activity: name='cv.nguoiquanli.zalowatch.TestActivity'" "$RUNNER_TEMP/badging"
+          if grep -q '^launchable-activity:' "$RUNNER_TEMP/badging"; then
+            echo "::error::Unexpected launcher entry"
+            exit 1
+          fi
+          if unzip -Z1 ZaloWatch.apk | grep -E '^res/raw/blued[.]mp3$'; then
+            echo "::error::Unexpected simulator media"
+            exit 1
+          fi
           printf '\n**ZaloWatch.apk · SHA-256**\n\n`%s`\n' "$(sha256sum ZaloWatch.apk | cut -d' ' -f1)" >> notes.md
       - name: Publish signed APK
         env:

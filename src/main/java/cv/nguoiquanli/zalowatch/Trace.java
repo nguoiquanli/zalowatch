@@ -14,7 +14,10 @@ final class Trace {
     private static volatile Context app;
     private static volatile boolean enabled;
     private static Uri file;
-    static volatile boolean failed;
+    static void event(String msg) {
+        log(msg);
+        de.robv.android.xposed.XposedBridge.log("ZaloWatch "+msg);
+    }
     static void init(Context context,boolean on) {
         app=context.getApplicationContext();
         if(app==null) app=context;
@@ -39,9 +42,7 @@ final class Trace {
                 try(OutputStream out=r.openOutputStream(file,"wa")) {
                     out.write(line.getBytes(StandardCharsets.UTF_8));
                 }
-                failed=false;
             } catch(Exception e) {
-                failed=true;
                 file=null;
                 android.util.Log.w("ZaloWatch","Download log failed: "+e.getClass().getSimpleName());
             }

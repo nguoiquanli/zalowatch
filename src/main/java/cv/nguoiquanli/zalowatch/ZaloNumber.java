@@ -23,7 +23,7 @@ final class ZaloNumber {
         f.setAccessible(true);
         return f;
     }
-    ZaloNumber(ClassLoader cl,Properties map) throws Exception {
+    ZaloNumber(android.content.Context context,ClassLoader cl,Properties map) throws Exception {
         profile=field(cl,map,"profile",null);
         peer=field(cl,map,"peer",long.class);
         callId=field(cl,map,"callId",int.class);
@@ -40,6 +40,8 @@ final class ZaloNumber {
         local=lookup!=null && Modifier.isStatic(lookup.getModifiers()) && lookup.getReturnType()==profile.getType()
             ?lookup:null;
         if(local!=null) local.setAccessible(true);
+        try { Redial.install(context,cl,map,local,uid); }
+        catch(Throwable e) { Entry.error("Install callback",e); }
         Constructor<?> request=cl.loadClass(map.getProperty("request")).getDeclaredConstructor(
                 String.class,String.class,Uri.class,boolean.class,boolean.class);
 
@@ -63,14 +65,17 @@ final class ZaloNumber {
                 if(!enabled() || !Boolean.TRUE.equals(p.args[3])) return;
                 try {
                     String tel=resolve(info,(String)p.args[0],(String)p.args[1],(Uri)p.args[2]);
-                    if(tel!=null) p.args[2]=Uri.fromParts("tel",tel,null);
+                    if(tel!=null) {
+                        p.args[2]=Uri.fromParts("tel",tel,null);
+                        Redial.stage((String)p.args[0],Long.toString(info.peer),tel);
+                    }
                     Trace.log("Incoming Zalo profile matched="+(info!=null)+" tel="+(tel!=null));
                 } catch(Throwable e) { Entry.error("Phone hint",e); }
             }
         });
     }
 
-    private boolean enabled() { return Entry.prefs.getBoolean("profileNumber",false); }
+    private boolean enabled() { return Entry.prefs.getBoolean("profileNumber",true); }
 
     private String resolve(Peer info,String request,String name,Uri address) throws Exception {
         if(info==null || address==null) return null;

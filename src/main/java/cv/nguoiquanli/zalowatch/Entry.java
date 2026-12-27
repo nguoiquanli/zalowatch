@@ -11,11 +11,8 @@ import de.robv.android.xposed.*;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 public final class Entry implements IXposedHookLoadPackage {
-    static final String HOST="com.zing.zalo", MODULE="cv.nguoiquanli.zalowatch";
-    static String status="Chưa xác định";
-    static boolean phoneReady;
+    static final String HOST="com.zing.zalo";
     static SharedPreferences prefs;
-    static String session;
     static boolean eligible(String version) {
         if(version==null) return false;
         var m=java.util.regex.Pattern.compile("^(\\d{1,4})[.](\\d{1,3})[.](\\d{1,3})(?:\\D.*)?$").matcher(version);
@@ -24,6 +21,11 @@ public final class Entry implements IXposedHookLoadPackage {
         return a>26 || a==26 && (b>11 || b==11 && c>=1);
     }
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
+        if(History.DIALER.equals(lp.packageName) && lp.packageName.equals(lp.processName)
+                && Build.VERSION.SDK_INT>=34) {
+            History.installDialer();
+            return;
+        }
         if(WatchLink.PACKAGE.equals(lp.packageName) && lp.packageName.equals(lp.processName) && Build.VERSION.SDK_INT>=34) {
             Manager.install();
             return;
@@ -47,8 +49,8 @@ public final class Entry implements IXposedHookLoadPackage {
         if(!eligible(info.versionName)||Build.VERSION.SDK_INT<34) return;
         prefs=c.getSharedPreferences("cv.zalowatch",0);
         Trace.init(c,prefs.getBoolean("debug",false));
-        session="Zalo "+info.versionName+" ("+info.getLongVersionCode()+") API "+Build.VERSION.SDK_INT;
-        String stamp="v2:"+info.lastUpdateTime+":"+info.getLongVersionCode()+":"+c.getPackageCodePath();
+        String session="Zalo "+info.versionName+" ("+info.getLongVersionCode()+") API "+Build.VERSION.SDK_INT;
+        String stamp="v3:"+info.lastUpdateTime+":"+info.getLongVersionCode()+":"+c.getPackageCodePath();
         Properties map=new Properties();
         if(stamp.equals(prefs.getString("stamp",""))) {
             map.load(new java.io.StringReader(prefs.getString("hooks","")));
@@ -59,7 +61,7 @@ public final class Entry implements IXposedHookLoadPackage {
             prefs.edit().putString("hooks",w.toString()).putString("stamp",stamp).apply();
         }
         ClassLoader cl=c.getClassLoader();
-        status="Không nhận diện được Telecom";
+        Trace.log(session);
         try {
             Class<?> svc=cl.loadClass("com.zing.zalo.comm.telecom.data.connection.CallConnectionService");
             Class<?> call=cl.loadClass(map.getProperty("connection"));
@@ -72,21 +74,17 @@ public final class Entry implements IXposedHookLoadPackage {
                 XposedBridge.hookMethod(gate,new XC_MethodHook(){
                     protected void afterHookedMethod(MethodHookParam p) {
                         if(p.hasThrowable()) return;
-                        Trace.log("Telecom gate original="+p.getResult()+" enabled=true");
                         p.setResult(true);
                     }
                 });
-                status="Đã cài hook Telecom";
-            } else status="Dùng điều kiện Telecom gốc";
+            }
             observe(svc,call,cl.loadClass(map.getProperty("repo")));
+            try { History.enableLogging(); } catch(Throwable e) { error("History registration",e); }
             try {
-                new ZaloNumber(cl,map);
-                phoneReady=true;
+                new ZaloNumber(c,cl,map);
+                Trace.log("Zalo hooks ready "+map);
             } catch(Throwable e) { error("Optional phone mapping",e); }
         } catch(Throwable e) { error("Telecom",e); }
-        session+=" "+status+" phoneReady="+phoneReady+" "+map;
-        Trace.log(session);
-        try { Profile.install(c,cl,map); } catch(Throwable e) { error("Profile",e); }
     }
     static Method method(ClassLoader cl,String key,Class<?>... args) throws Exception {
         String[] parts=key.split("#");
@@ -100,8 +98,7 @@ public final class Entry implements IXposedHookLoadPackage {
                 protected void afterHookedMethod(MethodHookParam p) {
                     if(name.equals("onCreateIncomingConnection") && p.getResult() instanceof Connection incoming
                             && p.thisObject instanceof Context context) {
-                        WatchLink.observe(context,incoming);
-
+                        WatchLink.observe(context,incoming,Redial.take(p.args,incoming));
                     }
                     if(!Trace.active()) return;
                     String msg=type.getSimpleName()+"."+name;

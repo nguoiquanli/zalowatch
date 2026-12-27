@@ -13,52 +13,32 @@ final class WatchLink implements Runnable {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final String id=UUID.randomUUID().toString();
     private final Context context;
-    private final SharedPreferences prefs;
     private final Connection call;
+    private final String identity;
     private String lastSlot,lastName;
     private boolean confirmed;
     private long next;
     private final ResultReceiver receipt=new ResultReceiver(main) {
         @Override protected void onReceiveResult(int code,Bundle data) {
-            if(!id.equals(prefs.getString("session",""))) return;
-            if(code==3) prefs.edit().putBoolean("asked",true).apply();
             if(code>=2) confirmed=true;
-            if(code<=prefs.getInt("manager",0)) return;
-            prefs.edit().putInt("manager",code).apply();
-            Trace.log("Delivery receipt="+code);
+            if(code==5 && data!=null && identity!=null) {
+                Redial.remember(data.getLong("date"),identity,id);
+            }
         }
     };
 
-    static SharedPreferences settings(Context c) { return c.getSharedPreferences("cv.zalowatch",0); }
-    static String status(Context c) {
-        SharedPreferences p=settings(c);
-        if(!p.contains("session")) return "Chưa có cuộc gọi đến";
-        String samsung=switch(p.getInt("manager",0)) {
-            case 1 -> "đã nhận tín hiệu";
-            case 2 -> "đã khớp Telecom";
-            case 3 -> "đồng hồ đã hỏi tên";
-            case 4 -> p.getBoolean("asked",false)?"đã gửi, đồng hồ có hỏi tên":"đã gọi hàm gửi";
-            default -> "chưa có phản hồi";
-        };
-        String kind=Entry.HOST.equals(c.getPackageName())?"Zalo":"Giả lập";
-        String route=p.getBoolean("number",false)?"có số":"không số";
-        return kind+" gần nhất · "+route+"\nSamsung · "+samsung;
-    }
-
-    private WatchLink(Context c,Connection connection) {
+    private WatchLink(Context c,Connection connection,String identity) {
+        this.identity=identity;
         context=c.getApplicationContext();
-        prefs=settings(context);
         call=connection;
-        prefs.edit().putString("session",id).putInt("manager",0).putBoolean("asked",false)
-                .putBoolean("number",hasNumber()).apply();
     }
     private boolean hasNumber() {
         android.net.Uri address=call.getAddress();
         return address!=null && "tel".equalsIgnoreCase(address.getScheme());
     }
-    static void observe(Context c,Connection call) {
+    static void observe(Context c,Connection call,String identity) {
         if(call.getState()==Connection.STATE_DISCONNECTED) return;
-        WatchLink link=new WatchLink(c,call);
+        WatchLink link=new WatchLink(c,call,identity);
         // Correlate with Call.Details without exporting the caller to extras.
         Bundle token=new Bundle();
         token.putString(KEY,link.id);
@@ -92,7 +72,7 @@ final class WatchLink implements Runnable {
             boolean active="active".equals(slot) || "background".equals(slot);
             send(new Intent(ACTION).setPackage(PACKAGE).addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY)
                     .putExtra("slot",slot).putExtra("name",name).putExtra("done",done)
-                    .putExtra("debug",Trace.active()));
+                    .putExtra("bind",identity!=null).putExtra("debug",Trace.active()));
             if(changed) Trace.log("WatchLink slot="+slot+" hasName="+(name!=null)+" tel="+hasNumber());
             next=now+(confirmed && active?15000:3000);
             lastSlot=slot;
