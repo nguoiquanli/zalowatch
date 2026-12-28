@@ -13,10 +13,9 @@ public class IdentityTest {
         check(!Identity.matches(8,17,"17","An","8-10900","An",100,true,"tel:12345"));
         check(!Identity.matches(8,17,"17","An","8-10900","Chi",100,true,"Zalo:Call"));
         check(!Identity.matches(8,17,"17","Group Call","8-10900","Group Call",100,true,"Zalo:Call"));
-        check(Identity.label("",true,true)==null);
-        check("An".equals(Identity.label("An",true,true)));
-        check("An".equals(Identity.label("An",false,false)));
-        check("An · Zalo".equals(Identity.label("An",true,false)));
+        check(Identity.label("")==null && Identity.label(null)==null);
+        check("An".equals(Identity.label("An")));
+        check("Zalo".equals(Identity.APP));
         String service="com.zing.zalo/"+HistoryKey.SERVICE;
         check(HistoryKey.owner(service));
         check(HistoryKey.owner("com.zing.zalo/.comm.telecom.data.connection.CallConnectionService"));
@@ -58,6 +57,28 @@ public class IdentityTest {
         check(HistoryKey.selected(11,null,a,a,0,1)==HistoryKey.Action.STOP);
         check(HistoryKey.selected(72,service,a,a,3,1)==HistoryKey.Action.PASS);
         check(HistoryKey.selected(11,null,"zwold@zalo.invalid",null,3,1)==HistoryKey.Action.STOP);
+        check(HistoryKey.containsReference("sip:"+a));
+        check(HistoryKey.containsReference("\u200e"+local+"\u200e"));
+        check(!HistoryKey.containsReference("An"));
+        check("An".equals(HistoryKey.display("An","Chi")));
+        check("Chi".equals(HistoryKey.display("sip:"+a,"Chi")));
+        check("Cuộc gọi Zalo".equals(HistoryKey.display(null,local)));
+        for(String type:new String[]{"1","3","5"}) {
+            check("An".equals(HistoryKey.syncLabel(a,type,"1","An",null)));
+        }
+        check(HistoryKey.syncLabel(a,"2","1","An",null)==null);
+        check(HistoryKey.syncLabel(a,"1","2","An",null)==null);
+        check(HistoryKey.syncLabel(local,"1","1","An",null)==null);
+        check(HistoryKey.syncLabel("0912345678","1","1","An",null)==null);
+        for(int action:new int[]{1,2,3}) {
+            check(HistoryKey.detail(action,service,a,"sip:"+a,1,1,1)==HistoryKey.Action.CALLBACK);
+            check(HistoryKey.detail(action,service,a,b,1,1,1)==HistoryKey.Action.STOP);
+            check(HistoryKey.detail(action,service,a,a,1,1,2)==HistoryKey.Action.STOP);
+            check(HistoryKey.detail(action,service,a,"0912345678",1,1,1)==HistoryKey.Action.STOP);
+            check(HistoryKey.detail(action,sim,"0912345678","0912345678",1,1,1)==HistoryKey.Action.PASS);
+            check(HistoryKey.detail(action,null,null,a,0,0,0)==HistoryKey.Action.STOP);
+        }
+        check(HistoryKey.detail(4,service,a,a,1,1,1)==HistoryKey.Action.PASS);
         check("200".equals(HistoryKey.peer("1000/100/200","100",1020)));
         check(HistoryKey.peer("1000/100/200","300",1020)==null);
         check(HistoryKey.peer("1000/100/100","100",1020)==null);

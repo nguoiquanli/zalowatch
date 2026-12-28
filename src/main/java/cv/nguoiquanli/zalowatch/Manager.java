@@ -43,7 +43,8 @@ final class Manager extends BroadcastReceiver {
             // Samsung selects a field using the WATCH state. During pickup, HFP
             // can still say RINGING while the phone already says ACTIVE (or vice versa).
             Intent result=new Intent(base);
-            result.putExtra("incoming",name).putExtra("active",name).putExtra("background",name);
+            result.putExtra("incoming",name).putExtra("active",name).putExtra("background",name)
+                    .putExtra("formattedCallerNumber",Identity.APP);
             return result;
         }
     }
@@ -231,8 +232,7 @@ final class Manager extends BroadcastReceiver {
         if(presentation==TelecomManager.PRESENTATION_RESTRICTED || presentation==TelecomManager.PRESENTATION_PAYPHONE) return null;
         if(signal!=null) name=signal.name;
         else if(presentation!=TelecomManager.PRESENTATION_ALLOWED) return null;
-        boolean tel=d.getHandle()!=null && "tel".equalsIgnoreCase(d.getHandle().getScheme());
-        name=Identity.label(name,Entry.HOST.equals(pkg),tel);
+        name=Identity.label(name);
         if(name==null) return null;
         Snapshot s=current;
         if(s==null || s.call!=call || !id.equals(s.id) || !slot.equals(s.slot) || !name.equals(s.name))
@@ -262,7 +262,7 @@ final class Manager extends BroadcastReceiver {
                 dispatch.invoke(task,node,s.labels(new Intent()));
                 if(current==s) {
                     s.attempts++;
-                    Trace.log("Manager dispatch "+s.slot+" requested="+(s.node!=null));
+                    Trace.log("Manager dispatch "+s.slot+" separateApp=true requested="+(s.node!=null));
                     s.report(4);
                 }
             } catch(Throwable e) { Entry.error("Manager send",e.getCause()==null?e:e.getCause()); }

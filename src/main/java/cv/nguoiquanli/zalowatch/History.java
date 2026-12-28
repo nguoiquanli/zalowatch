@@ -51,12 +51,13 @@ final class History {
                 if(!DIALER.equals(app.getPackageName())) return;
                 try { guardDirect(app.getClassLoader()); }
                 catch(Throwable e) { Entry.error("Recents direct guard unavailable",e); }
+                try { SamsungRecents.install(app); } catch(Throwable e) { Entry.error("Recents display unavailable",e); }
                 try { dialer(app); } catch(Throwable e) { Entry.error("Recents unsupported Dialer",e); }
             }
         });
     }
 
-    private static Field field(Class<?> c,String name,Class<?> expected) throws Exception {
+    static Field field(Class<?> c,String name,Class<?> expected) throws Exception {
         Field f=c.getDeclaredField(name);
         if(f.getType()!=expected || Modifier.isStatic(f.getModifiers())) throw new NoSuchFieldException(name);
         f.setAccessible(true);
@@ -74,6 +75,7 @@ final class History {
         selected.setAccessible(true);
         Field id=field(base,"E",long.class), component=field(base,"C",String.class);
         Field type=field(base,"m",int.class);
+        Field presentation=field(data,"k",int.class);
         Method bind=cl.loadClass("t6.f").getDeclaredMethod("b",cl.loadClass("Pb.g"),cl.loadClass("q6.e"));
         Method place=cl.loadClass("R6.h").getDeclaredMethod("h",int.class,data);
         if(bind.getReturnType()!=data || place.getReturnType()!=void.class) return;
@@ -93,15 +95,50 @@ final class History {
                 try {
                     String choice=(String)selected.invoke(p.args[1]);
                     HistoryKey.Action result=HistoryKey.selected(tag,service,raw,choice,id.getLong(row),type.getInt(row));
-                    if(result==HistoryKey.Action.CALLBACK) request(app,HistoryKey.alias(raw,false));
+                    if(result==HistoryKey.Action.CALLBACK && presentation.getInt(p.args[1])==1) {
+                        Trace.event("Recents phone list selected");
+                        request(app,HistoryKey.alias(raw,false));
+                    }
                     else Trace.event("Recents stopped unverified or legacy row");
                 } catch(Throwable e) { Entry.error("Recents selection",e); }
             }
         });
         Trace.event("Recents Samsung Dialer ready");
+
+        // R6.h.c builds the action strip, sometimes with just the history icon.
+        // Use the native single voice button (tag 11) plus history, never SIM 1/2.
+        Class<?> helper=place.getDeclaringClass();
+        Method expand=helper.getDeclaredMethod("c",data,boolean.class);
+        Method voice=helper.getDeclaredMethod("l",data), info=helper.getDeclaredMethod("a",data);
+        if(expand.getReturnType()!=void.class || voice.getReturnType()!=void.class
+                || info.getReturnType()!=void.class) return;
+        voice.setAccessible(true);
+        info.setAccessible(true);
+        Class<?> lazy=cl.loadClass("Wh.j");
+        Field icons=field(data,"L",lazy);
+        Method value=lazy.getDeclaredMethod("getValue");
+        value.setAccessible(true);
+        XposedBridge.hookMethod(expand,new XC_MethodHook(){
+            protected void afterHookedMethod(MethodHookParam p) throws Throwable {
+                Object item=p.args[0];
+                if(p.hasThrowable() || item==null) return;
+                Object row=action.get(item);
+                if(row==null) return;
+                String raw=(String)number.get(row);
+                if(HistoryKey.alias(raw,false)==null || presentation.getInt(item)!=1) return;
+                if(HistoryKey.selected(11,(String)component.get(row),raw,(String)selected.invoke(item),
+                        id.getLong(row),type.getInt(row))!=HistoryKey.Action.CALLBACK) return;
+                if(!(value.invoke(icons.get(item)) instanceof SortedSet<?> buttons)) return;
+                buttons.clear();
+                info.invoke(p.thisObject,item);
+                voice.invoke(p.thisObject,item);
+                Trace.event("Recents phone list buttons="+buttons.size());
+            }
+        });
+        Trace.event("Recents phone list ready");
     }
 
-    // A direct or detail-screen number lacks the selected history row. Never dial a
+    // A direct intent lacks the selected history row. Never dial a
     // module reference as a number or trigger a Zalo call from an arbitrary intent.
     private static void guardDirect(ClassLoader cl) throws Exception {
         Method place=cl.loadClass("fb.d").getDeclaredMethod("i",String.class,cl.loadClass("fb.a"));
@@ -150,41 +187,49 @@ final class History {
                 else Trace.event("Recents stopped unsupported watch reference");
             }
         });
-        Class<?> sync=app.getClassLoader().loadClass("com.samsung.android.companionapps.contacts.sdk.LogsSyncManager");
-        Method rows=sync.getDeclaredMethod("getCallLogList",String.class,String.class,String.class);
-        if(!List.class.isAssignableFrom(rows.getReturnType())) throw new IllegalArgumentException("sync");
-        XposedBridge.hookMethod(rows,new XC_MethodHook(){
-            protected void afterHookedMethod(MethodHookParam p) {
-                if(!(p.getResult() instanceof List<?> list)) return;
-                try {
-                    int refs=0, labels=0;
-                    for(Object row:list) {
-                        if(row==null) continue;
-                        String raw=read(row,"getNumber");
-                        String key=HistoryKey.alias(raw,false);
-                        if(key==null) continue;
-                        refs++;
-                        if(!"1".equals(read(row,"getPresentation"))) continue;
-                        // Keep the opaque address, and the original caller label if Samsung
-                        // recorded CNAP but could not match a local telephone contact.
-                        String name=read(row,"getCnapName");
-                        if(name==null || name.isBlank()) name=read(row,"getCachedName");
-                        if(name!=null && !name.isBlank() && !HistoryKey.marked(name)) {
-                            XposedHelpers.callMethod(row,"setCachedName",Identity.label(name,true,false));
-                            labels++;
-                        }
-                    }
-                    if(refs>0) Trace.log("Recents watch sync references="+refs+" labels="+labels);
-                } catch(Throwable e) { Entry.error("Recents watch copy",e); }
+    }
+
+    // Both selection-based and incremental sync build this outgoing model. Do not edit
+    // the provider, the source CallLog, or models constructed only for deletion.
+    static void watchSync(ClassLoader cl) throws Exception {
+        Class<?> model=cl.loadClass("com.samsung.android.companionapps.contacts.datamodel.SaContactB2LogRowModel");
+        Class<?> log=cl.loadClass("com.samsung.android.companionapps.contacts.sdk.datamodel.CallLog");
+        Field number=field(model,"number",String.class), type=field(model,"type",String.class);
+        Field presentation=field(model,"presentation",String.class);
+        Field cached=field(model,"cachedName",String.class), cnap=field(model,"cnapName",String.class);
+        Field preferred=field(model,"preferredDisplayName",String.class);
+        Field component=field(model,"subscriptionName",String.class), account=field(model,"subscriptionId",String.class);
+        Field post=field(model,"postDialDigits",String.class);
+        XposedBridge.hookMethod(model.getDeclaredConstructor(log),new XC_MethodHook(){
+            private boolean reported;
+            protected void afterHookedMethod(MethodHookParam p) throws Throwable {
+                if(p.hasThrowable()) return;
+                Object row=p.thisObject;
+                String raw=(String)number.get(row);
+                if(!HistoryKey.marked(raw)) return;
+                String name=HistoryKey.syncLabel(raw,(String)type.get(row),(String)presentation.get(row),
+                        (String)cnap.get(row),(String)cached.get(row));
+                if(name==null) { Trace.log("Recents watch row skipped"); return; }
+                cached.set(row,name);
+                cnap.set(row,name);
+                preferred.set(row,name);
+                // The phone-only ConnectionService cannot be resolved by Wear OS.
+                // Never substitute a SIM component, telephone number or post-dial string.
+                boolean local=HistoryKey.owner((String)component.get(row));
+                if(local) {
+                    component.set(row,"");
+                    account.set(row,"");
+                }
+                post.set(row,"");
+                String event="Recents watch copy name=true detached="+local;
+                if(!reported) { reported=true; Trace.event(event); }
+                else Trace.log(event);
             }
         });
+        Trace.event("Recents watch sync ready");
     }
 
-    private static String read(Object row,String getter) {
-        return (String)XposedHelpers.callMethod(row,getter);
-    }
-
-    private static void request(Context c,String alias) {
+    static void request(Context c,String alias) {
         if(alias==null || !alias.equals(HistoryKey.alias(alias,false))) return;
         Context app=c.getApplicationContext();
         if(app==null || source(app.getPackageName())==null) return;

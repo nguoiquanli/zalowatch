@@ -30,8 +30,10 @@ public final class Entry implements IXposedHookLoadPackage {
             History.installDialer();
             return;
         }
-        if(WatchLink.PACKAGE.equals(lp.packageName) && lp.packageName.equals(lp.processName) && Build.VERSION.SDK_INT>=34) {
-            Manager.install();
+        if(WatchLink.PACKAGE.equals(lp.packageName) && Build.VERSION.SDK_INT>=34) {
+            try { History.watchSync(lp.classLoader); }
+            catch(Throwable e) { error("Recents watch sync unavailable",e); }
+            if(lp.packageName.equals(lp.processName)) Manager.install();
             return;
         }
         if(!HOST.equals(lp.packageName)||!HOST.equals(lp.processName)) return;

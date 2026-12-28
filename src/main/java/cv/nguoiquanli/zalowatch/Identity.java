@@ -12,9 +12,8 @@ final class Identity {
         return request.startsWith(prefix) && request.substring(prefix.length()).matches("[0-9]{1,19}");
     }
 
-    static String label(String name,boolean zalo,boolean phone) {
-        if(name==null || name.isBlank()) return null;
-        if(!zalo || phone || name.equalsIgnoreCase("Zalo") || name.endsWith(" · Zalo")) return name;
-        return name+" · Zalo";
+    static final String APP="Zalo";
+    static String label(String name) {
+        return name==null || name.isBlank()?null:name;
     }
 }

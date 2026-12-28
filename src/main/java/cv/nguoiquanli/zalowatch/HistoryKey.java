@@ -62,6 +62,31 @@ final class HistoryKey {
         return Action.CALLBACK;
     }
 
+    // Samsung may wrap the address in bidi markers or display only its SIP user.
+    static boolean containsReference(String value) {
+        return value!=null && LOCAL.matcher(value.toLowerCase(Locale.ROOT)).find();
+    }
+
+    static String display(String cnap,String cached) {
+        for(String s:new String[]{cnap,cached}) {
+            if(Identity.label(s)==null || containsReference(s) || marked(s)) continue;
+            return s;
+        }
+        return "Cuộc gọi Zalo";
+    }
+
+    static Action detail(int action,String component,String raw,String choice,long id,int type,int presentation) {
+        if(action<1 || action>3) return Action.PASS;
+        Action result=selected(11,component,raw,choice,id,type);
+        return result==Action.CALLBACK && presentation!=1?Action.STOP:result;
+    }
+
+    static String syncLabel(String raw,String type,String presentation,String cnap,String cached) {
+        if(!"1".equals(presentation) || !("1".equals(type) || "3".equals(type) || "5".equals(type))
+                || alias(raw,false)==null) return null;
+        return display(cnap,cached);
+    }
+
     static String peer(String binding,String owner,long now) {
         if(binding==null || owner==null || owner.isBlank()) return null;
         String[] parts=binding.split("/",-1);
