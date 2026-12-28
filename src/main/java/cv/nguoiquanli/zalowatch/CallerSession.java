@@ -1,6 +1,7 @@
 package cv.nguoiquanli.zalowatch;
 
 import android.net.Uri;
+import android.telecom.PhoneAccount;
 import android.os.SystemClock;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.*;
@@ -9,11 +10,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import de.robv.android.xposed.*;
 
 /** Optional for one-to-one incoming calls. Never hooks Telecom globally. */
-final class ZaloNumber {
+final class CallerSession {
     private record Peer(int callId,long peer,String display,long time,WeakReference<Object> profile) {}
     private final AtomicReference<Peer> recent=new AtomicReference<>();
-    private final Field profile,uid,display,phone,peer,callId;
-    private final Method local;
+    private final Field profile,uid,display,peer,callId;
 
     private static Field field(ClassLoader cl,Properties map,String key,Class<?> type) throws Exception {
         String[] pair=map.getProperty(key).split("#");
@@ -23,21 +23,20 @@ final class ZaloNumber {
         f.setAccessible(true);
         return f;
     }
-    ZaloNumber(android.content.Context context,ClassLoader cl,Properties map) throws Exception {
+    CallerSession(android.content.Context context,ClassLoader cl,Properties map) throws Exception {
         profile=field(cl,map,"profile",null);
         peer=field(cl,map,"peer",long.class);
         callId=field(cl,map,"callId",int.class);
         uid=field(cl,map,"uid",String.class);
         display=field(cl,map,"display",String.class);
-        phone=field(cl,map,"phone",String.class);
         if(profile.getType()!=uid.getDeclaringClass() || profile.getType()!=display.getDeclaringClass()
-                || profile.getType()!=phone.getDeclaringClass() || peer.getDeclaringClass()!=callId.getDeclaringClass())
+                || peer.getDeclaringClass()!=callId.getDeclaringClass())
             throw new IllegalArgumentException("types");
         Method update=Entry.method(cl,map.getProperty("update"),peer.getDeclaringClass());
         if(update.getDeclaringClass()!=profile.getDeclaringClass() || update.getReturnType()!=void.class)
             throw new IllegalArgumentException("update");
         Method lookup=map.containsKey("local")?Entry.method(cl,map.getProperty("local"),String.class,boolean.class):null;
-        local=lookup!=null && Modifier.isStatic(lookup.getModifiers()) && lookup.getReturnType()==profile.getType()
+        Method local=lookup!=null && Modifier.isStatic(lookup.getModifiers()) && lookup.getReturnType()==profile.getType()
             ?lookup:null;
         if(local!=null) local.setAccessible(true);
         try { Redial.install(context,cl,map,local,uid); }
@@ -48,7 +47,7 @@ final class ZaloNumber {
         XposedBridge.hookMethod(update,new XC_MethodHook(){
             protected void afterHookedMethod(MethodHookParam p) {
                 recent.set(null);
-                if(p.hasThrowable() || !enabled()) return;
+                if(p.hasThrowable()) return;
                 try {
                     Object contact=profile.get(p.thisObject);
                     if(contact==null) return;
@@ -61,33 +60,25 @@ final class ZaloNumber {
         });
         XposedBridge.hookMethod(request,new XC_MethodHook(){
             protected void beforeHookedMethod(MethodHookParam p) {
+                if(!Boolean.TRUE.equals(p.args[3])) return;
                 Peer info=recent.getAndSet(null);
-                if(!enabled() || !Boolean.TRUE.equals(p.args[3])) return;
                 try {
-                    String tel=resolve(info,(String)p.args[0],(String)p.args[1],(Uri)p.args[2]);
-                    if(tel!=null) {
-                        p.args[2]=Uri.fromParts("tel",tel,null);
-                        Redial.stage((String)p.args[0],Long.toString(info.peer),tel);
+                    String request=(String)p.args[0];
+                    Uri address=(Uri)p.args[2];
+                    Object contact=info==null?null:info.profile.get();
+                    if(contact==null || address==null || !Identity.matches(info.callId,info.peer,
+                            (String)uid.get(contact),info.display,request,(String)p.args[1],
+                            SystemClock.elapsedRealtime()-info.time,true,address.toString())) {
+                        Trace.log("Recents unverified call, keeping native Zalo address");
+                        return;
                     }
-                    Trace.log("Incoming Zalo profile matched="+(info!=null)+" tel="+(tel!=null));
-                } catch(Throwable e) { Entry.error("Phone hint",e); }
+                    // Change the address before both addNewIncomingCall and Connection.setAddress.
+                    // No access to the phone field, even when the old sharing toggle was enabled.
+                    String key=Redial.stage(request,Long.toString(info.peer));
+                    if(key!=null) p.args[2]=Uri.fromParts(PhoneAccount.SCHEME_SIP,key,null);
+                    Trace.log("Recents verified session sip="+(key!=null));
+                } catch(Throwable e) { Entry.error("Prepare callback address",e); }
             }
         });
-    }
-
-    private boolean enabled() { return Entry.prefs.getBoolean("profileNumber",true); }
-
-    private String resolve(Peer info,String request,String name,Uri address) throws Exception {
-        if(info==null || address==null) return null;
-        Object contact=info.profile.get();
-        if(contact==null || !Identity.matches(info.callId,info.peer,(String)uid.get(contact),info.display,
-                request,name,SystemClock.elapsedRealtime()-info.time,true,address.toString())) return null;
-        String user=Long.toString(info.peer);
-        String number=Identity.number((String)phone.get(contact),user);
-        if(number!=null || local==null) return number;
-        // Read only the current peer's local entry. No sync or lookup by display name.
-        Object cached=local.invoke(null,user,false);
-        if(cached==null || !user.equals(uid.get(cached))) return null;
-        return Identity.number((String)phone.get(cached),user);
     }
 }

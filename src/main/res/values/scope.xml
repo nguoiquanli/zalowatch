@@ -3,5 +3,6 @@
         <item>com.zing.zalo</item>
         <item>com.samsung.wearable.watchuniteplugin</item>
         <item>com.samsung.android.dialer</item>
+        <item>com.android.bluetooth</item>
     </string-array>
 </resources>

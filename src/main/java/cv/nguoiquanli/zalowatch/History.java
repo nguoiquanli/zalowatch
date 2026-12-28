@@ -2,6 +2,7 @@ package cv.nguoiquanli.zalowatch;
 
 import android.app.*;
 import android.content.*;
+import android.bluetooth.BluetoothDevice;
 import android.net.Uri;
 import android.os.*;
 import android.telecom.*;
@@ -9,9 +10,16 @@ import java.lang.reflect.*;
 import java.util.*;
 import de.robv.android.xposed.*;
 
-/** Recents integration is scoped to Zalo, Samsung Dialer and Watch8 Manager on the phone. */
+/** Recents integration is confined to the four scoped phone packages. */
 final class History {
     static final String DIALER="com.samsung.android.dialer";
+    static final String BLUETOOTH="com.android.bluetooth";
+    static String source(String pkg) {
+        if(DIALER.equals(pkg)) return "phone";
+        if(WatchLink.PACKAGE.equals(pkg)) return "watch";
+        if(BLUETOOTH.equals(pkg)) return "bluetooth";
+        return null;
+    }
     private static final Handler main=new Handler(Looper.getMainLooper());
     private static long lastAction;
 
@@ -30,7 +38,7 @@ final class History {
                         || (a.getCapabilities()&PhoneAccount.CAPABILITY_SELF_MANAGED)==0) return;
                 Bundle extras=a.getExtras()==null?new Bundle():new Bundle(a.getExtras());
                 extras.putBoolean(PhoneAccount.EXTRA_LOG_SELF_MANAGED_CALLS,true);
-                p.args[0]=a.toBuilder().setExtras(extras).build();
+                p.args[0]=a.toBuilder().addSupportedUriScheme(PhoneAccount.SCHEME_SIP).setExtras(extras).build();
                 Trace.log("Recents requested self-managed logging");
             }
         });
@@ -41,6 +49,8 @@ final class History {
             protected void afterHookedMethod(MethodHookParam p) {
                 Application app=(Application)p.thisObject;
                 if(!DIALER.equals(app.getPackageName())) return;
+                try { guardDirect(app.getClassLoader()); }
+                catch(Throwable e) { Entry.error("Recents direct guard unavailable",e); }
                 try { dialer(app); } catch(Throwable e) { Entry.error("Recents unsupported Dialer",e); }
             }
         });
@@ -58,7 +68,10 @@ final class History {
         // Validate the complete layout before hooking. Never intercept a bare tel: intent.
         ClassLoader cl=app.getClassLoader();
         Class<?> data=cl.loadClass("S6.g"), base=cl.loadClass("S6.a");
-        Field action=field(data,"K",base), date=field(data,"F",long.class);
+        Field action=field(data,"K",base), number=field(base,"h",String.class);
+        Method selected=data.getDeclaredMethod("q");
+        if(selected.getReturnType()!=String.class) return;
+        selected.setAccessible(true);
         Field id=field(base,"E",long.class), component=field(base,"C",String.class);
         Field type=field(base,"m",int.class);
         Method bind=cl.loadClass("t6.f").getDeclaredMethod("b",cl.loadClass("Pb.g"),cl.loadClass("q6.e"));
@@ -66,74 +79,123 @@ final class History {
         if(bind.getReturnType()!=data || place.getReturnType()!=void.class) return;
         XposedBridge.hookMethod(place,new XC_MethodHook(){
             protected void beforeHookedMethod(MethodHookParam p) throws Throwable {
-                if(!HistoryKey.voiceAction((int)p.args[0]) || p.args[1]==null) return;
+                int tag=(int)p.args[0];
+                if(!HistoryKey.voiceAction(tag) || p.args[1]==null) return;
                 Object row=action.get(p.args[1]);
-                if(row==null || !HistoryKey.owner((String)component.get(row))) return;
-                // A known Zalo row must never fall through to the cellular call path.
-                p.setResult(null);
-                long start=date.getLong(p.args[1]);
-                if(id.getLong(row)<=0 || !HistoryKey.incoming(type.getInt(row))) {
-                    Trace.event("Recents unsupported Zalo row");
-                    return;
+                if(row==null) return;
+                String raw=(String)number.get(row), service=(String)component.get(row);
+                // Stop an identified Zalo row before invoking any further Samsung code.
+                if(!HistoryKey.owner(service) && !HistoryKey.marked(raw)) {
+                    // A grouped row can have a different selected address.
+                    if(!HistoryKey.marked((String)selected.invoke(p.args[1]))) return;
                 }
-                request(app,start,null);
+                p.setResult(null);
+                try {
+                    String choice=(String)selected.invoke(p.args[1]);
+                    HistoryKey.Action result=HistoryKey.selected(tag,service,raw,choice,id.getLong(row),type.getInt(row));
+                    if(result==HistoryKey.Action.CALLBACK) request(app,HistoryKey.alias(raw,false));
+                    else Trace.event("Recents stopped unverified or legacy row");
+                } catch(Throwable e) { Entry.error("Recents selection",e); }
             }
         });
         Trace.event("Recents Samsung Dialer ready");
     }
 
-    static HistoryStore watch(Context app) throws Exception {
-        HistoryStore store=new HistoryStore(app);
-        Class<?> sync=app.getClassLoader().loadClass("com.samsung.android.companionapps.contacts.sdk.LogsSyncManager");
-        Method rows=sync.getDeclaredMethod("getCallLogList",String.class,String.class,String.class);
-        if(!List.class.isAssignableFrom(rows.getReturnType())) throw new IllegalArgumentException("sync");
-        // The watch can drop account metadata. A non-PSTN address on the watch copy is
-        // usable only if it survives the round trip through the companion intact.
+    // A direct or detail-screen number lacks the selected history row. Never dial a
+    // module reference as a number or trigger a Zalo call from an arbitrary intent.
+    private static void guardDirect(ClassLoader cl) throws Exception {
+        Method place=cl.loadClass("fb.d").getDeclaredMethod("i",String.class,cl.loadClass("fb.a"));
+        if(place.getReturnType()!=void.class) return;
+        XposedBridge.hookMethod(place,new XC_MethodHook() {
+            protected void beforeHookedMethod(MethodHookParam p) {
+                if(!HistoryKey.marked((String)p.args[0])) return;
+                p.setResult(null);
+                Trace.event("Recents stopped direct dialing of reference");
+            }
+        });
+    }
+
+    static void installBluetooth(ClassLoader cl) {
+        try {
+            // Only the HFP dial request. No Bluetooth traffic, contact or call-log listener.
+            Class<?> service=cl.loadClass("com.android.bluetooth.hfp.HeadsetService");
+            Method method=service.getDeclaredMethod("dialOutgoingCall",BluetoothDevice.class,String.class);
+            if(method.getReturnType()!=boolean.class || !Context.class.isAssignableFrom(service))
+                throw new NoSuchMethodException("dialOutgoingCall");
+            XposedBridge.hookMethod(method,new XC_MethodHook(){
+                protected void beforeHookedMethod(MethodHookParam p) {
+                    String address=(String)p.args[1];
+                    if(!HistoryKey.marked(address)) return;
+                    // Suppress the PSTN attempt and let the stack finish its HFP request.
+                    p.setResult(false);
+                    String key=HistoryKey.alias(address,true);
+                    if(key!=null && p.args[0]!=null) request((Context)p.thisObject,key);
+                    else Trace.event("Recents stopped unsupported HFP reference");
+                }
+            });
+            Trace.event("Recents Bluetooth HFP ready");
+        } catch(Throwable e) { Entry.error("Recents unsupported HFP",e); }
+    }
+
+    static void watch(Context app) throws Exception {
+        // Keep redial independent of the presence/timing of the log sync service.
         XposedHelpers.findAndHookMethod(TelecomManager.class,"placeCall",Uri.class,Bundle.class,new XC_MethodHook(){
             protected void beforeHookedMethod(MethodHookParam p) {
                 if(!(p.args[0] instanceof Uri uri)) return;
-                String alias=uri.getSchemeSpecificPart();
-                if(!HistoryKey.isAlias(alias)) return;
+                String raw=uri.getSchemeSpecificPart();
+                if(!HistoryKey.marked(raw)) return;
                 p.setResult(null);
-                request(app,store.find(alias),alias);
+                String key=HistoryKey.alias(raw,true);
+                if(key!=null) request(app,key);
+                else Trace.event("Recents stopped unsupported watch reference");
             }
         });
+        Class<?> sync=app.getClassLoader().loadClass("com.samsung.android.companionapps.contacts.sdk.LogsSyncManager");
+        Method rows=sync.getDeclaredMethod("getCallLogList",String.class,String.class,String.class);
+        if(!List.class.isAssignableFrom(rows.getReturnType())) throw new IllegalArgumentException("sync");
         XposedBridge.hookMethod(rows,new XC_MethodHook(){
             protected void afterHookedMethod(MethodHookParam p) {
                 if(!(p.getResult() instanceof List<?> list)) return;
                 try {
+                    int refs=0, labels=0;
                     for(Object row:list) {
-                        if(row==null || !HistoryKey.owner(read(row,"getSubscriptionComponentName"))) continue;
-                        String account=read(row,"getSubscriptionId");
-                        if(!HistoryKey.ACCOUNT.equals(account)) continue;
-                        String date=read(row,"getDate"), type=read(row,"getType");
-                        if(date==null || !date.matches("[0-9]{13}") || type==null || !type.matches("[135]")) continue;
-                        String ref=store.get(Long.parseLong(date));
-                        if(!HistoryKey.isAlias(ref)) continue;
+                        if(row==null) continue;
+                        String raw=read(row,"getNumber");
+                        String key=HistoryKey.alias(raw,false);
+                        if(key==null) continue;
+                        refs++;
                         if(!"1".equals(read(row,"getPresentation"))) continue;
-                        XposedHelpers.callMethod(row,"setNumber",ref);
-                        XposedHelpers.callMethod(row,"setPostDialDigits","");
-                        Trace.log("Recents watch reference attached");
+                        // Keep the opaque address, and the original caller label if Samsung
+                        // recorded CNAP but could not match a local telephone contact.
+                        String name=read(row,"getCnapName");
+                        if(name==null || name.isBlank()) name=read(row,"getCachedName");
+                        if(name!=null && !name.isBlank() && !HistoryKey.marked(name)) {
+                            XposedHelpers.callMethod(row,"setCachedName",Identity.label(name,true,false));
+                            labels++;
+                        }
                     }
+                    if(refs>0) Trace.log("Recents watch sync references="+refs+" labels="+labels);
                 } catch(Throwable e) { Entry.error("Recents watch copy",e); }
             }
         });
-        return store;
     }
 
     private static String read(Object row,String getter) {
         return (String)XposedHelpers.callMethod(row,getter);
     }
 
-    private static void request(Context c,long date,String alias) {
+    private static void request(Context c,String alias) {
+        if(alias==null || !alias.equals(HistoryKey.alias(alias,false))) return;
+        Context app=c.getApplicationContext();
+        if(app==null || source(app.getPackageName())==null) return;
         main.post(()->{
             long now=SystemClock.elapsedRealtime();
-            if(now-lastAction<1800 || !HistoryKey.timely(date,System.currentTimeMillis())) {
-                Trace.event("Recents refused stale or repeated action");
+            if(lastAction!=0 && now-lastAction<1800) {
+                Trace.event("Recents refused repeated action");
                 return;
             }
             lastAction=now;
-            new Action(c,date,alias,now).send();
+            new Action(app,alias,now).send();
         });
     }
 
@@ -143,12 +205,12 @@ final class History {
         private final long sent;
         private int count;
         private boolean done;
-        Action(Context c,long date,String alias,long time) {
+        Action(Context c,String alias,long time) {
             super(main);
             app=c; sent=time;
             intent=new Intent(Redial.ACTION).setPackage(Entry.HOST)
                     .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY|Intent.FLAG_RECEIVER_FOREGROUND)
-                    .putExtra("reply",this).putExtra("sent",sent).putExtra("date",date)
+                    .putExtra("reply",this).putExtra("sent",sent)
                     .putExtra("alias",alias).putExtra("nonce",UUID.randomUUID().toString());
         }
         private void send() {
@@ -158,7 +220,7 @@ final class History {
                 Trace.event("Recents Zalo timeout");
                 return;
             }
-            if(count==0) Trace.event("Recents request source="+(intent.getStringExtra("alias")==null?"phone":"watch"));
+            if(count==0) Trace.event("Recents request source="+source(app.getPackageName()));
             if(count==1) {
                 // A cold Zalo process has no registered receiver yet. No call data is put on the launcher.
                 try {

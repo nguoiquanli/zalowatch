@@ -22,17 +22,15 @@ final class Manager extends BroadcastReceiver {
     private final Constructor<?> constructor;
     private final Method nodes,dispatch;
     private volatile Snapshot current;
-    private HistoryStore history;
     private final ThreadLocal<Snapshot> sending=new ThreadLocal<>();
     private static Manager instance;
-    private record Signal(String owner,String name,String slot,long time,boolean debug,boolean bind,ResultReceiver receipt) {}
+    private record Signal(String owner,String name,String slot,long time,boolean debug,ResultReceiver receipt) {}
     private static final class Snapshot {
         final Call call;
         final String id,slot,name;
         volatile ResultReceiver receipt;
         volatile String node;
         volatile int attempts;
-        long boundDate;
         long lastRequest;
         Snapshot(Call c,String key,String phase,String label) {
             call=c; id=key; slot=phase; name=label;
@@ -134,7 +132,7 @@ final class Manager extends BroadcastReceiver {
                 }
             });
         }
-        try { history=History.watch(c); }
+        try { History.watch(c); }
         catch(Throwable e) { Entry.error("Recents Manager install",e); }
         c.registerReceiver(this,new IntentFilter(WatchLink.ACTION),Context.RECEIVER_EXPORTED);
         XposedBridge.log("ZaloWatch Manager ready");
@@ -167,7 +165,7 @@ final class Manager extends BroadcastReceiver {
         Trace.set(debug);
         if(!done && receipt!=null) receipt.send(1,null);
         String name=done?null:i.getStringExtra("name");
-        signals.put(id,new Signal(pkg,name,done?"":i.getStringExtra("slot"),time,debug,i.getBooleanExtra("bind",false),receipt));
+        signals.put(id,new Signal(pkg,name,done?"":i.getStringExtra("slot"),time,debug,receipt));
         if(old==null || !Objects.equals(old.slot,i.getStringExtra("slot")))
             Trace.log("Manager source="+pkg+" hasName="+(name!=null)+" calls="+calls.size());
         refresh();
@@ -243,24 +241,6 @@ final class Manager extends BroadcastReceiver {
             Trace.set(signal.debug);
             if(s.receipt==null && signal.receipt!=null) signal.receipt.send(s.attempts>0?4:2,null);
             s.receipt=signal.receipt;
-            if(tel && signal.bind && s.receipt!=null && History.account(h)
-                    && d.getHandlePresentation()==TelecomManager.PRESENTATION_ALLOWED) {
-                try {
-                    long date=d.getCreationTimeMillis(), connected=d.getConnectTimeMillis();
-                    if(connected>0 && connected<date) date=connected;
-                    if(date!=s.boundDate && HistoryKey.timely(date,System.currentTimeMillis())) {
-                        String alias=HistoryKey.alias(id);
-                        if(alias!=null) {
-                            Bundle data=new Bundle();
-                            data.putLong("date",date);
-                            s.receipt.send(5,data);
-                            if(history!=null) history.put(date,alias);
-                            s.boundDate=date;
-                            Trace.log("Recents correlated incoming Zalo account");
-                        }
-                    }
-                } catch(Throwable e) { Entry.error("Recents bind",e); }
-            }
         }
         return s;
     }

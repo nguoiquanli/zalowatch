@@ -21,6 +21,10 @@ public final class Entry implements IXposedHookLoadPackage {
         return a>26 || a==26 && (b>11 || b==11 && c>=1);
     }
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
+        if(History.BLUETOOTH.equals(lp.packageName) && Build.VERSION.SDK_INT>=34) {
+            History.installBluetooth(lp.classLoader);
+            return;
+        }
         if(History.DIALER.equals(lp.packageName) && lp.packageName.equals(lp.processName)
                 && Build.VERSION.SDK_INT>=34) {
             History.installDialer();
@@ -50,7 +54,7 @@ public final class Entry implements IXposedHookLoadPackage {
         prefs=c.getSharedPreferences("cv.zalowatch",0);
         Trace.init(c,prefs.getBoolean("debug",false));
         String session="Zalo "+info.versionName+" ("+info.getLongVersionCode()+") API "+Build.VERSION.SDK_INT;
-        String stamp="v3:"+info.lastUpdateTime+":"+info.getLongVersionCode()+":"+c.getPackageCodePath();
+        String stamp="v4:"+info.lastUpdateTime+":"+info.getLongVersionCode()+":"+c.getPackageCodePath();
         Properties map=new Properties();
         if(stamp.equals(prefs.getString("stamp",""))) {
             map.load(new java.io.StringReader(prefs.getString("hooks","")));
@@ -81,9 +85,9 @@ public final class Entry implements IXposedHookLoadPackage {
             observe(svc,call,cl.loadClass(map.getProperty("repo")));
             try { History.enableLogging(); } catch(Throwable e) { error("History registration",e); }
             try {
-                new ZaloNumber(c,cl,map);
+                new CallerSession(c,cl,map);
                 Trace.log("Zalo hooks ready "+map);
-            } catch(Throwable e) { error("Optional phone mapping",e); }
+            } catch(Throwable e) { error("Incoming session",e); }
         } catch(Throwable e) { error("Telecom",e); }
     }
     static Method method(ClassLoader cl,String key,Class<?>... args) throws Exception {
@@ -98,7 +102,13 @@ public final class Entry implements IXposedHookLoadPackage {
                 protected void afterHookedMethod(MethodHookParam p) {
                     if(name.equals("onCreateIncomingConnection") && p.getResult() instanceof Connection incoming
                             && p.thisObject instanceof Context context) {
-                        WatchLink.observe(context,incoming,Redial.take(p.args,incoming));
+                        Redial.bind(p.args,incoming);
+                        WatchLink.observe(context,incoming);
+                    }
+                    if(name.equals("onCreateOutgoingConnection")) {
+                        boolean created=!p.hasThrowable() && p.getResult() instanceof Connection outgoing
+                                && outgoing.getState()!=Connection.STATE_DISCONNECTED;
+                        Trace.event("Recents Zalo outgoing connection created="+created);
                     }
                     if(!Trace.active()) return;
                     String msg=type.getSimpleName()+"."+name;

@@ -14,21 +14,16 @@ final class WatchLink implements Runnable {
     private final String id=UUID.randomUUID().toString();
     private final Context context;
     private final Connection call;
-    private final String identity;
     private String lastSlot,lastName;
     private boolean confirmed;
     private long next;
     private final ResultReceiver receipt=new ResultReceiver(main) {
         @Override protected void onReceiveResult(int code,Bundle data) {
             if(code>=2) confirmed=true;
-            if(code==5 && data!=null && identity!=null) {
-                Redial.remember(data.getLong("date"),identity,id);
-            }
         }
     };
 
-    private WatchLink(Context c,Connection connection,String identity) {
-        this.identity=identity;
+    private WatchLink(Context c,Connection connection) {
         context=c.getApplicationContext();
         call=connection;
     }
@@ -36,9 +31,9 @@ final class WatchLink implements Runnable {
         android.net.Uri address=call.getAddress();
         return address!=null && "tel".equalsIgnoreCase(address.getScheme());
     }
-    static void observe(Context c,Connection call,String identity) {
+    static void observe(Context c,Connection call) {
         if(call.getState()==Connection.STATE_DISCONNECTED) return;
-        WatchLink link=new WatchLink(c,call,identity);
+        WatchLink link=new WatchLink(c,call);
         // Correlate with Call.Details without exporting the caller to extras.
         Bundle token=new Bundle();
         token.putString(KEY,link.id);
@@ -72,7 +67,7 @@ final class WatchLink implements Runnable {
             boolean active="active".equals(slot) || "background".equals(slot);
             send(new Intent(ACTION).setPackage(PACKAGE).addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY)
                     .putExtra("slot",slot).putExtra("name",name).putExtra("done",done)
-                    .putExtra("bind",identity!=null).putExtra("debug",Trace.active()));
+                    .putExtra("debug",Trace.active()));
             if(changed) Trace.log("WatchLink slot="+slot+" hasName="+(name!=null)+" tel="+hasNumber());
             next=now+(confirmed && active?15000:3000);
             lastSlot=slot;

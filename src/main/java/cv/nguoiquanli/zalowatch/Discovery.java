@@ -10,10 +10,10 @@ final class Discovery {
         "telecom registration already failed (", "onIncomingCall isInNativeCall returned!",
         "onAnswer from telecom - opening the call screen to accept", "ZaloCallAccount",
         "Zalo:Call", "updateCalleeZaloInfo: set peerZaloId = ",
-        "\"uid\":", "\"phone\":", "\"dpn\":", "sourceType", "contactProfile", "callType", "subType"
+        "\"uid\":", "\"dpn\":", "sourceType", "contactProfile", "callType", "subType"
     };
     private static final int CONNECTION=4, REPO=8, REQUEST=16, UPDATE=32, UID=64,
-            PHONE=128, NAME=256, LOCAL=8192, CALLBACK=512|1024|2048|4096, PROFILE=UID|PHONE|NAME;
+            NAME=128, LOCAL=4096, CALLBACK=256|512|1024|2048, PROFILE=UID|NAME;
     private final Map<String,Set<String>> hits = new HashMap<>();
     private final Set<String> audio = new HashSet<>(), incoming = new HashSet<>();
     private byte[] data;
@@ -89,7 +89,6 @@ final class Discovery {
                 int f=u16(p+2);
                 if(type(u16(fields+8*f+2)).equals("Ljava/lang/String;")) {
                     if(mark==UID) add("uid",field(f));
-                    if(mark==PHONE) add("phone",field(f));
                     if(mark==NAME) add("display",field(f));
                 }
                 mark=0;

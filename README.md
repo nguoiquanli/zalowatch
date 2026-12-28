@@ -1,25 +1,32 @@
 # Zalo Watch
 
-Phone-only LSPosed module for Zalo calls on a Samsung Galaxy Watch. The watch keeps its native incoming screen, controls and Bluetooth audio. There is no launcher, settings row, simulator, recording or extra notification.
+Phone-only LSPosed module for Zalo calls on Samsung Galaxy Watch. The watch uses its native call screen, controls and audio. No module UI, additional notifications, recording or watch app.
 
-## Setup
+## Install
 
-1. Install [ZaloWatch.apk](https://github.com/nguoiquanli/zalowatch/releases) on the phone.
-2. Enable **Zalo** (`com.zing.zalo`), **Watch8 Manager** (`com.samsung.wearable.watchuniteplugin`) and **Phone** (`com.samsung.android.dialer`) in the module's LSPosed scope. Restart the phone and reconnect the watch.
-3. Open Zalo and receive a new one-to-one voice call. Test the voice button in Samsung Phone → Recents with a known test contact. Verify the other device rings in Zalo. An outgoing screen alone does not confirm delivery.
+Install [ZaloWatch.apk](https://github.com/nguoiquanli/zalowatch/releases) on the phone. Enable the following LSPosed scopes and restart the phone.
+
+| App | Package | Purpose |
+|---|---|---|
+| Zalo | `com.zing.zalo` | Native Telecom connection and verified Zalo callback |
+| Watch8 Manager | `com.samsung.wearable.watchuniteplugin` | Caller label and companion callback |
+| Samsung Phone | `com.samsung.android.dialer` | Voice action on the selected Recents row |
+| Bluetooth | `com.android.bluetooth` | HFP callbacks if the phone forwards the intact reference |
 
 ## Recents preview
 
-Zalo Watch asks Android to log calls under Zalo's own self-managed phone account. For one-to-one calls it checks the request ID, peer ID, profile name and number before passing an available number to Telecom. This can expose it to system history and connected devices. Existing settings for sharing the number are respected. New installations use the verified number by default. A hidden number or a group call can still show a name on the watch without supporting redial.
+**Use only new calls for testing.** Entries created by older versions can still contain telephone numbers and call via SIM. The module leaves existing history and contacts unchanged. Use Zalo's own history for old calls and for any Samsung row that shows a real number or a SIM choice.
 
-- **Phone** — The Recents voice action identifies the selected Zalo service and exact call timestamp. Zalo checks the signed-in account and local peer before invoking its own voice callback. An identified Zalo action with a missing binding stops there.
-- **Watch** — Watch8 Manager can give a verified row a unique, non-numeric address ending in `@zalo.invalid` in the watch copy only. It may appear in the watch details. Callback requires the firmware to return this address intact through Manager. A Bluetooth path that forwards only a regular phone number cannot identify a Zalo call.
-- **Limits** — No matching by last SIM number, contact name or number alone. Untagged rows and other dial paths retain normal Samsung behavior and may call via SIM. Old entries are not rewritten. Only test newly identified Zalo rows. Existing Zalo history and contacts stay untouched.
+- For a verified incoming one-to-one call, the module gives Telecom an opaque SIP address ending in `@z.invalid` before the call is logged or synced. It no longer reads the Zalo profile's phone field. The address is a local reference and never points to a SIP provider. The full reference can appear in Recents. Contact-based photos and separate app badges may differ from previous builds.
+- The selected row must match a call recorded by this installation of Zalo under the current login. Samsung Phone, Watch8 Manager and the phone's Bluetooth HFP service can request Zalo's own voice callback. Recognized requests stop on an invalid or expired binding. Normal phone numbers are never converted into Zalo calls. Some firmware may drop SIP rows or strip the identifier, preventing redial. Group calls and unverified profiles keep Zalo's own address.
+- The private Zalo mapping holds up to 64 entries with a 30-day callback window. A timestamp is used only for expiry. The module does not match a phone number, contact name or last call. It issues no cellular fallback.
 
-Private records are limited to 64 timestamps per host. Callbacks expire after 30 days or when the Zalo account changes. Zalo stores the account and peer IDs locally. Manager stores opaque references. No call audio is recorded. Look for `ZaloWatch` in LSPosed logs. If debug was enabled before upgrading, detailed logs still go to `Download/ZaloWatch` in the Zalo and Manager processes.
+After upgrading, open Zalo, receive a new call from a known test account, and check the voice button on the new Samsung Recents row. For a first test, disable SIM calling while keeping Wi-Fi and the watch Bluetooth link on. Confirm the other party actually receives a Zalo call. Repeat on the watch. A call screen alone cannot verify the route.
+
+Look for `ZaloWatch Recents` in LSPosed. The messages distinguish SIP registration, the source of the callback, Zalo's voice handler and the outgoing connection. If debug was previously enabled, Zalo and Watch8 Manager also log to `Download/ZaloWatch`.
 
 ## Compatibility and builds
 
-Android 14+ (API 34), Zalo 26.11.01+. The Telecom gate targets Android 14–16. Dynamic discovery checked against 26.11.01 and 26.12.01. Samsung integration was inspected on One UI 8 with Phone 15.9.66.7 and Watch8 Manager 2.2.17.26120151. Other Samsung layouts can skip the Recents hook. Live incoming calls were confirmed on Galaxy Watch8 Classic with the previous build. Both callback paths still require device testing.
+Android 14+ (API 34), Zalo 26.11.01+. The Telecom gate targets Android 14–16. Dynamic discovery checked with Zalo 26.11.01 and 26.12.01. Recents hooks inspected against One UI 8 Phone 15.9.66.7, Telecom 16 and Watch8 Manager 2.2.17.26120151. The HFP hook requires a compatible phone Bluetooth implementation. SIP display and callback paths require device testing.
 
-Build with JDK 17, SDK 36 and Gradle 8.11.1 using `gradle assembleDebug`. To check dynamic discovery run `java src/main/java/cv/nguoiquanli/zalowatch/Discovery.java /path/to/base.apk`. Source changes on main publish a signed prerelease. [Manual builds](https://github.com/nguoiquanli/zalowatch/actions/workflows/build.yml) accept a version, prerelease flag and release notes. Package `cv.nguoiquanli.zalowatch`, versionCode 2147483647.
+Build with JDK 17, SDK 36 and Gradle 8.11.1 using `gradle assembleDebug`. Check discovery with `java src/main/java/cv/nguoiquanli/zalowatch/Discovery.java /path/to/base.apk`. Pushes to main publish signed prereleases. [Manual builds](https://github.com/nguoiquanli/zalowatch/actions/workflows/build.yml) accept a version, prerelease flag and notes. Package `cv.nguoiquanli.zalowatch`, versionCode 2147483647.

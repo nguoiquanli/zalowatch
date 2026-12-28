@@ -20,7 +20,7 @@ final class Redial extends BroadcastReceiver {
     private final Class<?> handler;
     private final Map<String,Pending> staged=new HashMap<>();
     private final Set<String> attempts=new LinkedHashSet<>();
-    private record Pending(long when,String account,String peer,String number) {}
+    private record Pending(long when,String account,String peer,String alias) {}
     private long last;
     private int requestCode;
 
@@ -49,15 +49,18 @@ final class Redial extends BroadcastReceiver {
         });
     }
 
-    static void stage(String id,String peer,String number) throws Exception {
+    static String stage(String id,String peer) throws Exception {
         Redial self=instance;
-        if(self==null) return;
+        if(self==null) return null;
         String account=(String)self.login.get(null);
-        if(account==null || account.isBlank() || account.equals(peer)) return;
+        if(account==null || account.isBlank() || account.equals(peer)) return null;
         long now=SystemClock.elapsedRealtime();
         synchronized(self.staged) {
             self.staged.values().removeIf(x->now-x.when>15000);
-            if(self.staged.size()<8) self.staged.put(id,new Pending(now,account,peer,number));
+            if(self.staged.size()>=8 || self.staged.containsKey(id)) return null;
+            String alias=HistoryKey.create();
+            self.staged.put(id,new Pending(now,account,peer,alias));
+            return alias;
         }
     }
 
@@ -69,9 +72,9 @@ final class Redial extends BroadcastReceiver {
         return nested==null?null:nested.getString(REQUEST);
     }
 
-    static String take(Object[] args,Connection call) {
+    static void bind(Object[] args,Connection call) {
         Redial self=instance;
-        if(self==null) return null;
+        if(self==null) return;
         try {
             for(Object arg:args) if(arg instanceof ConnectionRequest r) {
                 String id=requestId(r.getExtras());
@@ -79,48 +82,41 @@ final class Redial extends BroadcastReceiver {
                 synchronized(self.staged) { item=self.staged.remove(id); }
                 Uri address=call.getAddress();
                 if(item==null || !History.account(r.getAccountHandle()) || address==null
-                        || !"tel".equals(address.getScheme()) || !item.number.equals(address.getSchemeSpecificPart())
+                        || !PhoneAccount.SCHEME_SIP.equals(address.getScheme())
+                        || !item.alias.equals(HistoryKey.alias(address.getSchemeSpecificPart(),false))
                         || SystemClock.elapsedRealtime()-item.when>15000 || !item.account.equals(self.login.get(null))
                         || call.getAddressPresentation()!=TelecomManager.PRESENTATION_ALLOWED
                         || call.getState()!=Connection.STATE_RINGING) break;
-                Trace.log("Recents incoming request verified");
-                return item.account+"/"+item.peer;
+                boolean bound=self.records.put(item.alias,item.account,item.peer);
+                Trace.event("Recents SIP session stored="+bound);
+                return;
             }
         } catch(Throwable e) { Entry.error("Recents verify",e); }
         Trace.log("Recents no verified request");
-        return null;
-    }
-
-    static void remember(long date,String identity,String id) {
-        Redial self=instance;
-        if(self==null || identity==null) return;
-        String alias=HistoryKey.alias(id);
-        if(alias==null || !HistoryKey.timely(date,System.currentTimeMillis())) return;
-        self.records.put(date,identity+"/"+alias);
-        Trace.log("Recents bound Telecom timestamp");
     }
 
     @Override public void onReceive(Context c,Intent i) {
         String from=getSentFromPackage();
-        boolean watch=WatchLink.PACKAGE.equals(from);
-        if(!watch && !History.DIALER.equals(from)) return;
+        String source=History.source(from);
+        if(source==null) return;
         try {
             long now=SystemClock.elapsedRealtime(), age=now-i.getLongExtra("sent",-1);
             String nonce=i.getStringExtra("nonce");
             ResultReceiver reply=i.getParcelableExtra("reply",ResultReceiver.class);
-            if(reply==null || age<0 || age>5500 || nonce==null || !attempts.add(nonce)) return;
-            if(attempts.size()>32) attempts.remove(attempts.iterator().next());
-            long date=i.getLongExtra("date",0);
-            String value=records.get(date), owner=(String)login.get(null);
+            if(reply==null || age<0 || age>5500 || nonce==null || attempts.contains(nonce)) return;
             String alias=i.getStringExtra("alias");
-            if((watch && !HistoryKey.isAlias(alias)) || (!watch && alias!=null)
-                    || !HistoryKey.validBinding(value,owner,alias) || now-last<1800) {
+            String owner=(String)login.get(null);
+            // A cold launch can register the receiver before Zalo has restored the login.
+            if((owner==null || owner.isBlank()) && age<3500) return;
+            attempts.add(nonce);
+            if(attempts.size()>32) attempts.remove(attempts.iterator().next());
+            String peer=records.peer(alias,owner);
+            if(peer==null || (last!=0 && now-last<1800)) {
                 Trace.event("Recents rejected missing, expired or different account");
                 reply.send(0,null);
                 return;
             }
             last=now;
-            String peer=value.split("/")[1];
             Object contact=local.invoke(null,peer,false);
             if(!(contact instanceof Parcelable profile) || !peer.equals(uid.get(contact))
                     || !owner.equals(login.get(null))) {
@@ -137,7 +133,7 @@ final class Redial extends BroadcastReceiver {
             Bundle result=new Bundle();
             result.putParcelable("target",target);
             reply.send(1,result);
-            Trace.event("Recents verified source="+(watch?"watch":"phone"));
+            Trace.event("Recents verified source="+source);
         } catch(Throwable e) { Entry.error("Recents callback",e); }
     }
 }
