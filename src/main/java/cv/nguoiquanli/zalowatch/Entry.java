@@ -31,6 +31,7 @@ public final class Entry implements IXposedHookLoadPackage {
             return;
         }
         if(WatchLink.PACKAGE.equals(lp.packageName) && Build.VERSION.SDK_INT>=34) {
+            WatchCalls.install(lp.classLoader);
             try { History.watchSync(lp.classLoader); }
             catch(Throwable e) { error("Recents watch sync unavailable",e); }
             if(lp.packageName.equals(lp.processName)) Manager.install();

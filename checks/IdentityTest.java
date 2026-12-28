@@ -30,11 +30,40 @@ public class IdentityTest {
         check(!a.equals(b) && a.length()<=32 && a.endsWith("@z.invalid"));
         for(int i=0;i<1000;i++) {
             String alias=HistoryKey.create();
+            String watch=WatchAddress.encode(alias);
+            check(watch.matches("[*]{3}[0-9]{25}[*]{3}"));
+            check(WatchAddress.marked(watch) && WatchAddress.marked("tel:"+watch));
+            check(alias.equals(WatchAddress.decode(watch)));
+            check(alias.equals(WatchAddress.resolve("tel:"+watch)));
+            check(alias.equals(WatchAddress.resolve("sip:"+alias)));
+            check(WatchAddress.resolve(watch.replace("*",""))==null);
+            check(WatchAddress.resolve(watch.substring(0,watch.length()-1))==null);
             check(alias.matches("zv[abcdefghijklmors]{20}@z[.]invalid"));
             check(!alias.matches(".*[0-9+*#,;pPwW].*"));
             check(alias.equals(HistoryKey.alias(alias,false)));
             check(alias.equals(HistoryKey.alias("sip:"+alias.replace("@","%40"),false)));
             check(alias.equals(HistoryKey.alias("tel:"+alias.toUpperCase(java.util.Locale.ROOT),true)));
+        }
+        for(String edge:new String[]{"a","s"}) {
+            String test="zv"+edge.repeat(20)+HistoryKey.DOMAIN;
+            check(test.equals(WatchAddress.resolve(WatchAddress.encode(test))));
+        }
+        String frame=WatchAddress.encode(a);
+        check(!frame.equals(WatchAddress.encode(b)));
+        check(frame.equals(WatchAddress.encode("sip:"+a.replace("@","%40"))));
+        check(WatchAddress.marked(frame.substring(0,29)));
+        check(WatchAddress.marked(frame.substring(1)));
+        check(WatchAddress.resolve(frame.substring(1))==null);
+        check(!WatchAddress.marked(frame.substring(3,28)));
+        check(!WatchAddress.marked("***other-custom-address"));
+        check(WatchAddress.resolve(frame.substring(3,28))==null);
+        check(WatchAddress.resolve("***"+"9".repeat(25)+"***")==null);
+        check(WatchAddress.resolve(frame+",12")==null && WatchAddress.resolve("sip:"+frame)==null);
+        check(WatchAddress.encode(local)==null);
+        for(String number:new String[]{null,"","112","*123#","*#06#","**21*0900000000#",
+                "tel:0912345678","+84912345678","0".repeat(25),"sip:an@example.org"}) {
+            check(!WatchAddress.marked(number));
+            check(WatchAddress.resolve(number)==null && WatchAddress.encode(number)==null);
         }
         check(HistoryKey.alias(local,false)==null);
         check(a.equals(HistoryKey.alias(local,true)));

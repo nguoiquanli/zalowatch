@@ -82,7 +82,7 @@ jobs:
           gradle-version: '8.11.1'
       - name: Verify caller identity
         run: |
-          javac -d "$RUNNER_TEMP" src/main/java/cv/nguoiquanli/zalowatch/{Identity,HistoryKey}.java checks/IdentityTest.java
+          javac -d "$RUNNER_TEMP" src/main/java/cv/nguoiquanli/zalowatch/{Identity,HistoryKey,WatchAddress}.java checks/IdentityTest.java
           java -cp "$RUNNER_TEMP" cv.nguoiquanli.zalowatch.IdentityTest
       - name: Build unsigned release APK
         run: gradle :assembleRelease -PzwVersion="$VERSION" --no-daemon

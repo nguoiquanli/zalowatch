@@ -84,6 +84,13 @@ final class SamsungRecents {
                 if(visible(r)) mask((View)p.thisObject,caller(r));
             }
         });
+        // The collapsed label may be bound independently after the expanded view.
+        Method sub=layout.getDeclaredMethod("setSubText",String.class);
+        if(sub.getReturnType()==void.class) XposedBridge.hookMethod(sub,new XC_MethodHook(){
+            protected void beforeHookedMethod(MethodHookParam p) {
+                if(HistoryKey.containsReference((String)p.args[0])) p.args[0]=Identity.APP;
+            }
+        });
     }
 
     // Some variants reformat the selected address directly when expanding a row.
@@ -135,6 +142,8 @@ final class SamsungRecents {
         Field enabled=field(icon,"f",boolean.class), hold=field(icon,"g",boolean.class);
         Field title=field(card,"a",String.class), subtitle=field(card,"b",String.class);
         Field display=field(card,"c",String.class), accessible=field(card,"u",String.class);
+        Field[] extraLabels={field(card,"d",String.class),field(card,"g",String.class),
+                field(card,"h",String.class),field(card,"i",String.class),field(card,"j",String.class)};
         Field valid=field(card,"l",boolean.class), count=field(card,"t",int.class);
         Field[] buttons=new Field[7];
         for(int i=0;i<buttons.length;i++) buttons[i]=field(card,String.valueOf((char)('m'+i)),icon);
@@ -146,6 +155,8 @@ final class SamsungRecents {
                 title.set(result,name);
                 subtitle.set(result,Identity.APP);
                 display.set(result,"");
+                for(Field label:extraLabels)
+                    if(HistoryKey.containsReference((String)label.get(result))) label.set(result,"");
                 accessible.set(result,name+", "+Identity.APP);
                 Object call=voice.invoke(p.thisObject);
                 if(call==null || res.getInt(call)<=0 || action.getInt(call)!=1 || intent.get(call)!=null) {

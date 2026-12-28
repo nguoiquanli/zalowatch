@@ -164,6 +164,7 @@ final class Manager extends BroadcastReceiver {
         ResultReceiver receipt=i.getParcelableExtra("receipt",ResultReceiver.class);
         boolean debug=i.getBooleanExtra("debug",false);
         Trace.set(debug);
+        if(debug) Trace.log("Recents companion command ready="+WatchCalls.ready());
         if(!done && receipt!=null) receipt.send(1,null);
         String name=done?null:i.getStringExtra("name");
         signals.put(id,new Signal(pkg,name,done?"":i.getStringExtra("slot"),time,debug,receipt));

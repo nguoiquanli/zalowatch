@@ -145,7 +145,7 @@ final class History {
         if(place.getReturnType()!=void.class) return;
         XposedBridge.hookMethod(place,new XC_MethodHook() {
             protected void beforeHookedMethod(MethodHookParam p) {
-                if(!HistoryKey.marked((String)p.args[0])) return;
+                if(!WatchAddress.marked((String)p.args[0])) return;
                 p.setResult(null);
                 Trace.event("Recents stopped direct dialing of reference");
             }
@@ -154,7 +154,7 @@ final class History {
 
     static void installBluetooth(ClassLoader cl) {
         try {
-            // Only the HFP dial request. No Bluetooth traffic, contact or call-log listener.
+            // Install the HFP return path before providing a live watch reference.
             Class<?> service=cl.loadClass("com.android.bluetooth.hfp.HeadsetService");
             Method method=service.getDeclaredMethod("dialOutgoingCall",BluetoothDevice.class,String.class);
             if(method.getReturnType()!=boolean.class || !Context.class.isAssignableFrom(service))
@@ -162,15 +162,14 @@ final class History {
             XposedBridge.hookMethod(method,new XC_MethodHook(){
                 protected void beforeHookedMethod(MethodHookParam p) {
                     String address=(String)p.args[1];
-                    if(!HistoryKey.marked(address)) return;
+                    if(!WatchAddress.marked(address)) return;
                     // Suppress the PSTN attempt and let the stack finish its HFP request.
                     p.setResult(false);
-                    String key=HistoryKey.alias(address,true);
-                    if(key!=null && p.args[0]!=null) request((Context)p.thisObject,key);
-                    else Trace.event("Recents stopped unsupported HFP reference");
+                    if(p.args[0]!=null) WatchCalls.route((Context)p.thisObject,address,"hfp");
                 }
             });
             Trace.event("Recents Bluetooth HFP ready");
+            try { WatchCalls.bluetooth(cl); } catch(Throwable e) { Entry.error("Recents Bluetooth live unavailable",e); }
         } catch(Throwable e) { Entry.error("Recents unsupported HFP",e); }
     }
 
@@ -180,11 +179,9 @@ final class History {
             protected void beforeHookedMethod(MethodHookParam p) {
                 if(!(p.args[0] instanceof Uri uri)) return;
                 String raw=uri.getSchemeSpecificPart();
-                if(!HistoryKey.marked(raw)) return;
+                if(!WatchAddress.marked(raw)) return;
                 p.setResult(null);
-                String key=HistoryKey.alias(raw,true);
-                if(key!=null) request(app,key);
-                else Trace.event("Recents stopped unsupported watch reference");
+                WatchCalls.route(app,raw,"telecom");
             }
         });
     }
@@ -221,12 +218,28 @@ final class History {
                     account.set(row,"");
                 }
                 post.set(row,"");
-                String event="Recents watch copy name=true detached="+local;
+                String token=local && WatchCalls.ready()?WatchAddress.encode(raw):null;
+                if(token!=null) number.set(row,token);
+                String event="Recents watch copy name=true detached="+local+" framed="+(token!=null);
                 if(!reported) { reported=true; Trace.event(event); }
                 else Trace.log(event);
             }
         });
-        Trace.event("Recents watch sync ready");
+        // Some receivers retain the independent formatted number for display.
+        // Keep the actual routing value only in the number field.
+        Method json=model.getDeclaredMethod("toJson");
+        if(json.getReturnType()==org.json.JSONObject.class) {
+            XposedBridge.hookMethod(json,new XC_MethodHook(){
+                protected void afterHookedMethod(MethodHookParam p) throws Throwable {
+                    if(!(p.getResult() instanceof org.json.JSONObject obj)) return;
+                    String raw=obj.optString("number");
+                    if(WatchAddress.decode(raw)==null || !"1".equals(obj.optString("presentation"))) return;
+                    obj.put("formatted_number",Identity.APP);
+                    Trace.log("Recents watch payload framed=true formatted=true");
+                }
+            });
+        }
+        Trace.event("Recents watch sync ready command="+WatchCalls.ready());
     }
 
     static void request(Context c,String alias) {

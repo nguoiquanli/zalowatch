@@ -11,8 +11,8 @@ final class HistoryKey {
     static final long AGE=30L*86400000;
     static final int LIMIT=64;
     // HFP converts P/W to pause/wait. Avoid digits, dial modifiers and the wildcard N.
-    private static final String ALPHABET="abcdefghijklmors";
-    private static final String DOMAIN="@z.invalid";
+    static final String ALPHABET="abcdefghijklmors";
+    static final String DOMAIN="@z.invalid";
     private static final Pattern LOCAL=Pattern.compile("zv["+ALPHABET+"]{20}");
     private static final SecureRandom RANDOM=new SecureRandom();
 
